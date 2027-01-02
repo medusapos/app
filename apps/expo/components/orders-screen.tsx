@@ -550,6 +550,8 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       } : undefined}
       tillKinds={openSaleStore ? (store.paymentKinds.get(openSaleStore.id) ?? null) : undefined}
       thumbnails={openSaleStore ? store.thumbnails.get(openSaleStore.id) : undefined}
+      capturedAt={openSaleStore ? store.paid.get(openSaleStore.id) : undefined}
+      unsettled={openSaleStore ? store.unsettled.get(openSaleStore.id) : undefined}
       receiptEmail={receiptEmail}
       cashierNames={cashierNames}
       note={openSale && openSaleStore ? storeNoteOf(openSale, store.notes.get(openSaleStore.id)) : undefined}
@@ -589,6 +591,7 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
       tendered={openStore ? (store.tendered.get(openStore.id) ?? null) : undefined}
       capturedAt={openStore ? store.paid.get(openStore.id) : undefined}
       fulfilment={openStore ? store.fulfilments.get(openStore.id) : undefined}
+      unsettled={openStore ? store.unsettled.get(openStore.id) : undefined}
       thumbnails={openStore ? store.thumbnails.get(openStore.id) : undefined}
       onReopen={onReopen} />
     <View pointerEvents="box-none" className="absolute inset-x-0 top-2 items-center gap-2 px-2">

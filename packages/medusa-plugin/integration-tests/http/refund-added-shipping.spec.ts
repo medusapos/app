@@ -1140,6 +1140,22 @@ medusaIntegrationTestRunner({
     /** What the customer still owes on the order. */
     const owes = async (sale: Sale) => (await api.get(`/admin/orders/${sale.orderId}?fields=summary`, { headers })).data.order.summary.pending_difference as number
 
+    it.each([['not received yet', false, 0], ['received without a refund', true, -10]])('the till\'s refund leaves out the item in a return, and what the order owes stays the same: %s', async (_name, received, owed) => {
+      const sale = await sell(), refused = 'A line asks for more than its refundable quantity, or is not on the order.'
+      const open = async () => {
+        const { data: { order } } = await api.get(`/admin/orders/${sale.orderId}?fields=status,currency_code,summary,credit_lines.amount,items.title,items.product_title,items.detail.return_requested_quantity`, { headers })
+        expect(order).toMatchObject({ currency_code: 'eur', credit_lines: [], items: [{ title: expect.any(String), detail: { return_requested_quantity: received ? 0 : 1 } }] })
+        expect(order.summary.pending_difference).toBeCloseTo(owed, 6)
+      }
+      await returnInAdmin(sale, false, received)
+      await open()
+      await ask(sale, 1, 0, 1000)
+      await ask(sale, 1, 0, 1000)
+      expect((await ask(sale, 1, 0, refused)).error).toMatchObject({ code: 'quantity_exceeds', data: { lines: [{ orderLineId: sale.lineId, quantity: 1, refundableQuantity: 0 }] } })
+      await open()
+      expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 20 })
+    })
+
     it('P1: till sale, product added by an order edit and paid in Admin', async () => {
       const sale = await sell()
       await addProduct(sale)

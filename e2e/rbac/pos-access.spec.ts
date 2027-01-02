@@ -58,7 +58,7 @@ test('a super admin still signs in and sells', async ({ page }) => {
 // What the till asks of an order: the connector's ORDER_FIELDS, and the addresses and payment times of order-billing.ts.
 const orderFields = [
   'id,display_id,status,created_at,currency_code,email,customer_id,metadata,total,subtotal,tax_total,discount_total,discount_tax_total,credit_line_total,*customer,*items,*items.tax_lines,*shipping_methods,*shipping_methods.tax_lines,*payment_collections,*payment_collections.payments,*payment_collections.payments.refunds,*billing_address,*shipping_address,*items.adjustments,*shipping_methods.adjustments',
-  'id,billing_address.first_name,billing_address.address_1,billing_address.phone,shipping_address.first_name,shipping_address.address_1,metadata,payment_collections.payments.id,payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail',
+  'id,billing_address.first_name,billing_address.address_1,billing_address.phone,shipping_address.first_name,shipping_address.address_1,metadata,payment_collections.payments.id,payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail,status,currency_code,summary,credit_lines.amount,items.title,items.product_title,items.detail.return_requested_quantity',
 ];
 
 // Medusa's field filter leaves out what a role can't read and still answers 200, so compare with the owner's answer.

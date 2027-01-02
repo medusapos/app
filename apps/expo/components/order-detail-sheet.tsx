@@ -12,6 +12,7 @@ import {
   canSyncOrder, orderStatusBadge, paymentLabel, receiptDetailFigures, syncOrder, terminalRefusalText,
 } from '../lib/order-detail';
 import { customerInitials } from '../lib/guest-initials';
+import type { OrderUnsettled } from '../lib/order-billing';
 import { registerCollections } from '../lib/order-store';
 import { ordersTableCells } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
@@ -26,6 +27,7 @@ import { useDiscardQuestion } from './discard-question';
 import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { useOrderRefundFlow } from './order-refund-flow';
 import { exactPaidMinor, isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { OrderUnsettledNotice, unsettledSentences } from './order-unsettled-notice';
 import { PosSourceBadge } from './orders-table';
 import { OverlayBackStep } from './overlay-back-step';
 import { PanelClose } from './panel-close';
@@ -126,7 +128,7 @@ export function OrderCustomerBlock({ testID, name, email, billing, phone, shippi
   </View>;
 }
 
-export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, onReadStoreOrder, thumbnails, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
+export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush, onRefresh, stuck, storeOrder, onReadStoreOrder, thumbnails, capturedAt, unsettled, onReopen, refunds, refundStamps, refundDetails, onRetryRefundDetails, refundsUnread, billing, phone, shipping, cashierNames, receiptEmail, initialView = 'detail', onReceiptChange, edit, tillKinds, note }: {
   /** The store's order edit, for a sent sale whose store copy is known; `tillKinds` names its payment as on the store order's sheet. */
   edit?: StoreOrderEdit; tillKinds?: readonly PaymentMethodKind[] | null;
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
@@ -145,6 +147,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   storeOrder?: StoreOrder | null; refunds?: PosRefundCollection;
   onReadStoreOrder?: () => void; // Set when the store's copy could not be read: reads it again.
   thumbnails?: ReadonlyMap<string, string>; // By Medusa line id, matched to the till's lines through `storeOrder`.
+  capturedAt?: string | null; unsettled?: OrderUnsettled | null; // Of the store's copy, as on the store order's sheet.
   onReopen?: (order: StoreOrder) => void;
   /** The Billing Address the sale's table row shows ('—' when it has none). */
   billing?: string;
@@ -185,6 +188,7 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
   const adminNotice = refusal && !refundDetails && !refundsUnread ? REFUND_ADMIN_TEXT[refusal] : undefined;
   const paidMinor = order ? exactPaidMinor(order) : 0;
   const money = (amount: number) => (order ? formatMoney({ amount, currency: order.currency }) : undefined) ?? '';
+  const open = unsettledSentences(unsettled, { money, capturedAt, refundWaiting: pendingRefunds.length > 0 });
   const settings = session?.baseUrl ? loadCachedSettings(defaultStorage(), session.baseUrl) : null;
   const cashier = order ? ordersTableCells(order, cashierNames).cashier : '';
   const detailReceipt = order && !reprint ? buildReceiptDataFromPosOrder(order, { storeName: '', paymentMethods: TILL_PAYMENT_METHODS }) : null;
@@ -268,13 +272,14 @@ export function OrderDetailSheet({ order, onClose, formatDate, onRetry, onFlush,
           {detailReceipt.paidBack?.map((cut, index) => <Text key={index} testID={`order-detail-paid-back-${index}`} className="text-sm text-foreground">
             {`${cut.kind === 'cash_returned' ? 'Cash returned' : `Refund owed to ${cut.methodTitle ?? 'this payment method'}`} ${money(cut.amountMinor)}`}
           </Text>)}
-          {refundedMinor === null && capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
+          {open ? <OrderUnsettledNotice sentences={open} testID="order-detail" />
+            : refundedMinor === null && capturedMinor(order.payments) >= detailReceipt.totals.totalMinor && <Text testID="order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text>}
           {refund > 0 ? <View testID={detailReceipt.paidBack ? 'order-detail-refund-owed' : 'order-detail-refund-due'} className="flex-row justify-between">
             <Text className="text-sm text-foreground">{detailReceipt.paidBack ? 'Refund owed' : 'Refund due'}</Text>
             <Text className="text-sm text-foreground">{money(refund)}</Text>
           </View> : null}
           {refundedMinor !== null ? <RefundRow testID="order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
-          {adminNotice ? <Text testID="order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
+          {adminNotice && !(open?.giveBack && adminNotice === REFUND_ADMIN_TEXT.lines_unknown) ? <Text testID="order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={storeOrder} pending={pendingRefunds} money={money} testID="order-refunds" stamps={refundStamps} formatDate={formatDate}
             details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}

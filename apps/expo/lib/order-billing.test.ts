@@ -110,7 +110,8 @@ describe('loadOrderRowDetails', () => {
       + 'billing_address.phone,shipping_address.address_1,shipping_address.address_2,shipping_address.city,shipping_address.province,'
       + 'shipping_address.postal_code,shipping_address.country_code,shipping_address.first_name,shipping_address.last_name,shipping_address.company,'
       + 'metadata,payment_collections.payments.id,'
-      + 'payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail', { headers: { Authorization: 'Bearer t' }, signal });
+      + 'payment_collections.payments.canceled_at,payment_collections.payments.captured_at,updated_at,items.id,items.thumbnail,'
+      + 'status,currency_code,summary,credit_lines.amount,items.title,items.product_title,items.detail.return_requested_quantity', { headers: { Authorization: 'Bearer t' }, signal });
     expect([...billing]).toEqual([['order_1', null], ['order 2&x', 'Berlin']]);
     expect([...kinds]).toEqual([['order_1', ['cash']], ['order 2&x', null]]);
   });
@@ -287,11 +288,41 @@ describe('loadOrderRowDetails', () => {
     expect([...fulfilments]).toEqual([['sent', 'shipped'], ['missing', null], ['null', null], ['number', null]]);
   });
 
+  const owing = (pending_difference: unknown, rest: object = {}) => ({ status: 'completed', currency_code: 'eur', summary: { pending_difference }, credit_lines: [], items: [], ...rest });
+  const requested = (title: unknown, return_requested_quantity: unknown, rest: object = {}) => ({ id: 'l', title, detail: { return_requested_quantity }, ...rest });
+  it.each<[string, object, { owedMinor: number; inReturn?: { name: string; quantity: number }[] } | null]>([
+    ['nothing open', owing(0), null],
+    ['4.76 to pay', owing(4.76), { owedMinor: 476 }],
+    ['3.00 to give back', owing(-3), { owedMinor: -300 }],
+    ['less than a cent to give back', owing(-0.004), null],
+    ['less than a cent to pay', owing(0.004), null],
+    ['yen, without decimals', owing(-3, { currency_code: 'jpy' }), { owedMinor: -3 }],
+    ['dinars, with three decimals', owing(-1.234, { currency_code: 'kwd' }), { owedMinor: -1234 }],
+    ['items in a return, in the order of the lines', owing(0, { items: [requested('Shirt', 2), requested('Mug', 0), requested(' ', 1, { product_title: 'Cap' }), requested('Sock', '1')] }),
+      { owedMinor: 0, inReturn: [{ name: 'Shirt', quantity: 2 }, { name: 'Cap', quantity: 1 }] }],
+    ['an item in a return and 10.00 to give back', owing(-10, { items: [requested('Shirt', 1)] }), { owedMinor: -1000, inReturn: [{ name: 'Shirt', quantity: 1 }] }],
+    ['a credit of 4.00', owing(-10, { credit_lines: [{ amount: 4 }] }), null],
+    ['a credit of 4.00 leaves the item in a return', owing(-10, { credit_lines: [{ amount: 4 }], items: [requested('Shirt', 1)] }), { owedMinor: 0, inReturn: [{ name: 'Shirt', quantity: 1 }] }],
+    ['two credits that cancel out', owing(-10, { credit_lines: [{ amount: 4 }, { amount: -4 }] }), null],
+    ['a credit of one cent', owing(-10, { credit_lines: [{ amount: 0.01 }] }), null],
+    ['a credit of less than a cent', owing(-10, { credit_lines: [{ amount: 0.004 }] }), { owedMinor: -1000 }],
+    ['a credit that is not a number', owing(-10, { credit_lines: [{ amount: '4' }] }), null],
+    ['a canceled order', owing(-10, { status: 'canceled', items: [requested('Shirt', 1)] }), null],
+    ['no summary', owing(-10, { summary: undefined }), null],
+    ['a figure that is not a number', owing('-10'), null],
+    ['no credits answered', owing(-10, { credit_lines: undefined }), null],
+    ['no currency', owing(-10, { currency_code: undefined }), null],
+  ])('reads what is still open on an order: %s', async (_name, order, expected) => {
+    const { context } = contextWith(json({ orders: [{ id: 'order_1', ...order }] }));
+    const { unsettled } = await loadOrderRowDetails(context, ['order_1', 'unanswered']);
+    expect([...unsettled]).toEqual([['order_1', expected && { inReturn: [], ...expected }]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
       addresses: new Map(), phones: new Map(), modified: new Map(), paid: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(),
-      thumbnails: new Map(), editable: new Map(), fulfilments: new Map() });
+      thumbnails: new Map(), editable: new Map(), fulfilments: new Map(), unsettled: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 
