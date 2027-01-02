@@ -1,0 +1,23 @@
+{
+ "kind": "app",
+ "sha": "13ea1ee2347b9c676468a26cb46a4af768c18183",
+ "tests": [
+  "apps/expo/lib/list-place.test.tsx",
+  "apps/expo/tests/area-state-screens.test.tsx",
+  "apps/expo/tests/area-state-reports.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "lp-hidden-zero",
+   "file": "apps/expo/lib/list-place.ts",
+   "find": "if (node && !back && now.state !== 'wait')",
+   "replace": "if (node && !back)"
+  },
+  {
+   "name": "lp-coupons-key",
+   "file": "apps/expo/components/coupons-screen.tsx",
+   "find": "'coupons.place', JSON.stringify([query, filters])",
+   "replace": "'coupons.place', 'x'"
+  }
+ ]
+}

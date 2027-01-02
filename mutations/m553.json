@@ -1,0 +1,198 @@
+{
+ "kind": "app",
+ "sha": "21be175027f547c05319fe09083510e5cd18bb8f",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/lib/products-area.test.ts",
+  "apps/expo/components/products-area-columns-settings.test.tsx",
+  "apps/expo/tests/stock-levels.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "sb-no-line",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "cell.phase === 'open' && held > 0 && inStock",
+   "replace": "cell.phase === 'open' && held > 99 && inStock"
+  },
+  {
+   "name": "sb-message-swapped",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "stock.quantity - count === held",
+   "replace": "stock.quantity - count !== held"
+  },
+  {
+   "name": "sb-follow-sellable",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "follow: onHand !== stock.quantity",
+   "replace": "follow: row.stockValue !== stock.quantity"
+  },
+  {
+   "name": "sb-onhand-sellable",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "onHand = (row.stockValue ?? 0) + reserved;",
+   "replace": "onHand = (row.stockValue ?? 0);"
+  },
+  {
+   "name": "sb-rest-on-hand",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "(!catalogue.follow && !reserved)",
+   "replace": "!catalogue.follow"
+  },
+  {
+   "name": "sb-rest-row",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "? inStock - held : row.stockValue;",
+   "replace": "? row.stockValue : row.stockValue;"
+  },
+  {
+   "name": "sb-line-old-count",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "const inStock = catalogue.follow ? onHand :",
+   "replace": "const inStock = false ? onHand :"
+  },
+  {
+   "name": "sb-kit-box",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "if (items.length > 1) return",
+   "replace": "if (items.length > 9) return"
+  },
+  {
+   "name": "sb-pack-box",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "if (units > 1) return",
+   "replace": "if (units > 99) return"
+  },
+  {
+   "name": "sb-every-location",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "!located || level.locationId === locationId ?",
+   "replace": "true ?"
+  },
+  {
+   "name": "sb-sheet-field",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "&& isCounted(sheetRow) && !sheetRow.stockLocked ?",
+   "replace": "&& isCounted(sheetRow) ?"
+  },
+  {
+   "name": "sb-denied-second",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "denied ? PRODUCTS_EDIT_DENIED : edit && stockEdit && !offline ? row.stockLocked : undefined",
+   "replace": "row.stockLocked ?? (denied ? PRODUCTS_EDIT_DENIED : undefined)"
+  },
+  {
+   "name": "s2-told",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "(reserved > 0 && !told.current)",
+   "replace": "reserved > 0"
+  },
+  {
+   "name": "s2-no-reserve",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "(reserved > 0 && !told.current)",
+   "replace": "!told.current"
+  },
+  {
+   "name": "s2-held",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "catalogue.old ? 0 : reserved",
+   "replace": "reserved"
+  },
+  {
+   "name": "s2-rest-held",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "inStock - held",
+   "replace": "inStock - reserved"
+  },
+  {
+   "name": "s2-line-held",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "cell.phase === 'open' && held > 0",
+   "replace": "cell.phase === 'open' && reserved > 0"
+  },
+  {
+   "name": "s2-message-held",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (held) setError",
+   "replace": "if (reserved) setError"
+  },
+  {
+   "name": "s2-told-set",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "told.current = !!error;",
+   "replace": "told.current = false;"
+  },
+  {
+   "name": "s3-own-ignored",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "stock.quantity === saved && onHand === catalogue.onHand",
+   "replace": "Math.random() < 0"
+  },
+  {
+   "name": "s3-own-row-moved",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "stock.quantity === saved && onHand === catalogue.onHand",
+   "replace": "stock.quantity === saved"
+  },
+  {
+   "name": "s3-unsaved",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "const saved = unsaved ? catalogue.saved : catalogue.sent ?? catalogue.saved;",
+   "replace": "const saved = catalogue.sent ?? catalogue.saved;"
+  },
+  {
+   "name": "s3-saved-lost",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "catalogue.sent ?? catalogue.saved;",
+   "replace": "catalogue.sent;"
+  },
+  {
+   "name": "s3-saved-kept",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "onHand, saved: undefined, old: onHand !== stock.quantity });\n  } else if",
+   "replace": "onHand, old: onHand !== stock.quantity });\n  } else if"
+  },
+  {
+   "name": "s3-old-never",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "saved: undefined, old: onHand !== stock.quantity",
+   "replace": "saved: undefined, old: false"
+  },
+  {
+   "name": "s3-old-always",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "saved: undefined, old: onHand !== stock.quantity",
+   "replace": "saved: undefined, old: true"
+  },
+  {
+   "name": "s3-row-old-stays",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "follow: onHand !== stock.quantity, old: false,",
+   "replace": "follow: onHand !== stock.quantity,"
+  },
+  {
+   "name": "s3-phase",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "sent: cell?.phase === 'saving' ? catalogue.sent : undefined",
+   "replace": "sent: undefined"
+  },
+  {
+   "name": "s3-told-whole",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (!entry.draft && error !== NOT_WHOLE)",
+   "replace": "if (!entry.draft)"
+  },
+  {
+   "name": "s3-told-draft",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (!entry.draft && error !== NOT_WHOLE)",
+   "replace": "if (error !== NOT_WHOLE)"
+  },
+  {
+   "name": "s3-same-sent",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (count !== stock.quantity) setCatalogue",
+   "replace": "setCatalogue"
+  }
+ ]
+}

@@ -1,0 +1,198 @@
+{
+ "kind": "app",
+ "sha": "6e652f472494e20407cbba27fb8d0ba8682811c2",
+ "tests": [
+  "apps/expo/lib/order-billing.test.ts",
+  "apps/expo/tests/order-detail-payments.test.tsx",
+  "apps/expo/tests/store-order-payments.test.tsx",
+  "apps/expo/tests/store-orders-refresh.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "canceled",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "status === 'canceled' || typeof currency",
+   "replace": "typeof currency"
+  },
+  {
+   "name": "difference-text",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "|| typeof difference !== 'number' ",
+   "replace": ""
+  },
+  {
+   "name": "credits-missing",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "|| !Array.isArray(credits)\n    || credits.some((credit) => typeof credit?.amount !== 'number')) return null;",
+   "replace": ") return null; if (!Array.isArray(credits)) return { owedMinor: Math.round(difference * 100), inReturn: [] };"
+  },
+  {
+   "name": "credit-text",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "\n    || credits.some((credit) => typeof credit?.amount !== 'number')",
+   "replace": ""
+  },
+  {
+   "name": "credits-net",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "sum + Math.abs(credit.amount)",
+   "replace": "sum + credit.amount"
+  },
+  {
+   "name": "credit-any",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "10 ** minorUnitDigits(currency) >= 1",
+   "replace": "10 ** minorUnitDigits(currency) > 0"
+  },
+  {
+   "name": "credit-over-one",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "10 ** minorUnitDigits(currency) >= 1",
+   "replace": "10 ** minorUnitDigits(currency) > 1"
+  },
+  {
+   "name": "credit-ignored",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "credited ? 0 : moneyFromMajor",
+   "replace": "moneyFromMajor"
+  },
+  {
+   "name": "sign",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "difference < 0 && minor ? -minor : minor",
+   "replace": "minor"
+  },
+  {
+   "name": "quantity-text",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "typeof quantity === 'number' && quantity > 0",
+   "replace": "Number(quantity) > 0"
+  },
+  {
+   "name": "quantity-zero",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "quantity > 0 ?",
+   "replace": "quantity >= 0 ?"
+  },
+  {
+   "name": "name-product",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "text(item.title) || text(item.product_title)",
+   "replace": "text(item.title)"
+  },
+  {
+   "name": "nothing-open",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "return minor || inReturn.length ?",
+   "replace": "return minor ?"
+  },
+  {
+   "name": "waiting",
+   "file": "apps/expo/components/order-unsettled-notice.tsx",
+   "find": "!unsettled || refundWaiting",
+   "replace": "!unsettled"
+  },
+  {
+   "name": "captured",
+   "file": "apps/expo/components/order-unsettled-notice.tsx",
+   "find": "owedMinor > 0 && capturedAt ?",
+   "replace": "owedMinor > 0 ?"
+  },
+  {
+   "name": "give-back-side",
+   "file": "apps/expo/components/order-unsettled-notice.tsx",
+   "find": "const giveBack = owedMinor < 0;",
+   "replace": "const giveBack = owedMinor > 0;"
+  },
+  {
+   "name": "no-returns",
+   "file": "apps/expo/components/order-unsettled-notice.tsx",
+   "find": "if (!owed && inReturn.length === 0) return null;",
+   "replace": "if (!owed) return null;"
+  },
+  {
+   "name": "plural",
+   "file": "apps/expo/components/order-unsettled-notice.tsx",
+   "find": "quantity === 1 ? 'is' : 'are'",
+   "replace": "quantity >= 1 ? 'is' : 'are'"
+  },
+  {
+   "name": "till-beside-paid",
+   "file": "apps/expo/components/order-detail-sheet.tsx",
+   "find": "            : refundedMinor === null && capturedMinor",
+   "replace": "            : null}{refundedMinor === null && capturedMinor"
+  },
+  {
+   "name": "till-admin-twice",
+   "file": "apps/expo/components/order-detail-sheet.tsx",
+   "find": "!(open?.giveBack && adminNotice === REFUND_ADMIN_TEXT.lines_unknown)",
+   "replace": "true"
+  },
+  {
+   "name": "till-admin-gone",
+   "file": "apps/expo/components/order-detail-sheet.tsx",
+   "find": "!(open?.giveBack && adminNotice",
+   "replace": "!(open && adminNotice"
+  },
+  {
+   "name": "till-waiting",
+   "file": "apps/expo/components/order-detail-sheet.tsx",
+   "find": "refundWaiting: pendingRefunds.length > 0",
+   "replace": "refundWaiting: false"
+  },
+  {
+   "name": "store-admin-twice",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "!(open?.giveBack && adminNotice === REFUND_ADMIN_TEXT.lines_unknown)",
+   "replace": "true"
+  },
+  {
+   "name": "store-admin-gone",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "!(open?.giveBack && adminNotice",
+   "replace": "!(open && adminNotice"
+  },
+  {
+   "name": "store-waiting",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "refundWaiting: pendingRefunds.length > 0",
+   "replace": "refundWaiting: false"
+  },
+  {
+   "name": "screen-store-unsettled",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "unsettled={openSaleStore ? store.unsettled.get(openSaleStore.id) : undefined}",
+   "replace": "unsettled={undefined}"
+  },
+  {
+   "name": "screen-store-captured",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "capturedAt={openSaleStore ? store.paid.get(openSaleStore.id) : undefined}",
+   "replace": "capturedAt={undefined}"
+  },
+  {
+   "name": "screen-web-unsettled",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "unsettled={openStore ? store.unsettled.get(openStore.id) : undefined}",
+   "replace": "unsettled={undefined}"
+  },
+  {
+   "name": "merge-old-kept",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "...[...(before.context === reads.context ? before.unsettled : [])].filter(([id]) => !freshIds.has(id)),",
+   "replace": "...[...(before.context === reads.context ? before.unsettled : [])],"
+  },
+  {
+   "name": "merge-old-lost",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "...[...(before.context === reads.context ? before.unsettled : [])].filter(([id]) => !freshIds.has(id)),",
+   "replace": ""
+  },
+  {
+   "name": "merge-other-shop",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "unsettled: billing.context === context ? billing.unsettled : NO_UNSETTLED",
+   "replace": "unsettled: billing.unsettled"
+  }
+ ]
+}

@@ -1,0 +1,64 @@
+{
+ "kind": "plugin",
+ "sha": "57ef2373e8b63b0c2c480d4c51e8e9c951d94677",
+ "tests": [
+  "src/policies/__tests__/no-roles.unit.spec.ts"
+ ],
+ "suite": "unit",
+ "mutations": [
+  {
+   "name": "loader-gone",
+   "file": "packages/medusa-plugin/src/modules/tally-register/index.ts",
+   "find": ", loaders: [refuseRolesLoader] })",
+   "replace": " })"
+  },
+  {
+   "name": "no-throw",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "if (isInstalled()) throw",
+   "replace": "if (Math.random() < 0) throw"
+  },
+  {
+   "name": "no-list-passes",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "if (!config?.modules) throw new Error(",
+   "replace": "if (!config?.modules) return false; if (Math.random() < 0) throw new Error("
+  },
+  {
+   "name": "false-entry",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "if (entry === false || declared?.disable)",
+   "replace": "if (declared?.disable)"
+  },
+  {
+   "name": "disabled-entry",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "if (entry === false || declared?.disable)",
+   "replace": "if (entry === false)"
+  },
+  {
+   "name": "by-key",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "return [key, declared?.definition?.key,",
+   "replace": "return [declared?.definition?.key,"
+  },
+  {
+   "name": "by-definition",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "declared?.definition?.key, declared?.resolve]",
+   "replace": "declared?.resolve]"
+  },
+  {
+   "name": "by-resolve",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "declared?.definition?.key, declared?.resolve]",
+   "replace": "declared?.definition?.key]"
+  },
+  {
+   "name": "package-name",
+   "file": "packages/medusa-plugin/src/policies/no-roles.ts",
+   "find": "[Modules.RBAC, MODULE_PACKAGE_NAMES[Modules.RBAC]]",
+   "replace": "[Modules.RBAC]"
+  }
+ ]
+}
