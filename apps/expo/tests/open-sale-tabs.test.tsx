@@ -123,7 +123,7 @@ it('shows no count when nothing is parked, and no header link', async () => {
   expect(screen.queryByText('Parked sales')).toBeNull();
 });
 
-it('shows only the cashier’s and unstamped drafts in the tabs, Open orders and count warning', async () => {
+it('shows only the cashier’s and unstamped drafts in the tabs and count warning; Open orders lists the other one apart', async () => {
   overflowTabs();
   const view = await mount();
   for (let sale = 0; sale < 3; sale++) { add(); await newSale(); }
@@ -138,10 +138,12 @@ it('shows only the cashier’s and unstamped drafts in the tabs, Open orders and
   const tabCount = saleTabs().getAllByRole('tab').length;
   for (const draft of [admin, unstamped]) expect(saleTabs().getByTestId(`open-sale-tab-${draft.id}`)).toBeTruthy();
   expect(saleTabs().queryByTestId(`open-sale-tab-${ben.id}`)).toBeNull();
+  expect(screen.getByTestId('open-orders-count').textContent).toBe('3 ▴');
   fireEvent.click(await screen.findByTestId('open-orders-count'));
   const list = within(await screen.findByTestId('open-orders-list'));
   for (const draft of [admin, unstamped]) expect(list.getByTestId(`open-orders-row-${draft.id}`)).toBeTruthy();
-  expect(list.queryByTestId(`open-orders-row-${ben.id}`)).toBeNull();
+  expect(list.getAllByTestId(/^open-orders-row-.*-cashier$/).map((cashier) => [cashier.getAttribute('data-testid'), cashier.textContent]))
+    .toEqual([[`open-orders-row-${ben.id}-cashier`, 'ben@store.test']]);
   fireEvent.click(list.getByTestId('open-orders-close'));
 
   const fixture = openRegisterFixture();

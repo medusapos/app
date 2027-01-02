@@ -7,7 +7,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A sale in progress survives a reload or restart.** While the register is open, the till keeps a copy of the sale on the device from its first item until you finish it. If the tab is reloaded, closed or crashes:
   - **If the sale reached the till's Orders:** the copy is removed.
   - **If not, and the same register session is still open with nothing on screen:** the till brings back the latest such sale, with the message "Sale brought back" if it already had a payment.
-  - **Any other leftover sale:** it is kept as a parked sale. The Open orders list, opened from the sale count when the tabs don't all fit, shows it as "Unfinished"; the tabs themselves don't mark it yet. That covers a sale from an earlier register session, older ones, and a sale when another is already on screen.
+  - **Any other leftover sale:** it is kept as a parked sale. The Open orders list, opened from the sale count (shown when the tabs don't all fit or another cashier has open sales), shows it as "Unfinished"; the tabs themselves don't mark it yet. That covers a sale from an earlier register session, older ones, and a sale when another is already on screen.
   - **A card payment the store captures, taken before the restart:** press Check payment before you can complete the sale. The check confirms the payment, or voids it.
   - **A card payment whose result the till doesn't know:** look for it in the store's payments. If there is no charge, release it, after ticking that no charge was found. If the customer was charged, refund it with the card provider first.
 
@@ -175,6 +175,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A store that answers with an error is no longer called offline.** When the store answers the product update with an error, the till says that the update failed. Before, it could say "Offline" as if the store couldn't be reached.
 - **Emailing a receipt no longer waits for ever.** When the store doesn't answer within 30 seconds, the receipt is queued and sent again later. A receipt the store knows was sent isn't sent a second time. For that the store needs the new plugin version; with an older plugin everything works as before, and a receipt the store had already sent can arrive more than once.
 - **A coupon check the store couldn't finish no longer blames the connection.** When the store answers with an error, refuses the sign-in or takes too long, the till says "Couldn't check the coupon. Try again." Before, it said that coupons need a connection.
+- **Open orders also lists other cashiers' sales.** When another cashier has left an open sale on this device, the sale count stays in view and its list shows that sale under "Other cashiers", with the cashier's name. It is there to see only: the cashier who started the sale is still the one who can open it from there.
 
 ## Register figures
 

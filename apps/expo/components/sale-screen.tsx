@@ -93,7 +93,8 @@ import { clampNote, clampText } from '../lib/note-text';
 import { withDemoSaleEvent } from '../lib/demo-analytics';
 import { formatReceiptDate } from '../lib/format-date';
 import { markBusy } from '../lib/live-tab';
-import { markUnfinished } from '../lib/open-order-row';
+import { loadCashierNames } from '../lib/cashiers';
+import { markUnfinished, otherCashiersSales } from '../lib/open-order-row';
 import { draftsCollection, registerCollections } from '../lib/order-store';
 import { taxLabelFor } from '../lib/order-detail';
 import { saleTaxLabels, withTaxNames } from '../lib/store-settings';
@@ -270,6 +271,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const openCarts = useMemo(() => openCartCounts(parked), [parked]);
   // v2's open carts wait for their cashier; unstamped drafts stay visible to everyone.
   const cashierParked = useMemo(() => parkedFor(parked, session.email), [parked, session.email]);
+  // Read again when the parked sales change: their cashier may have signed in since.
+  const cashierNames = useMemo(() => loadCashierNames(defaultStorage(), session.baseUrl), [parked, session.baseUrl]);
   const [ordersListOpen, setOrdersListOpen] = useState(false);
   // `leftOut`: no refusal, but what a reopened sale left behind. One state for both, so the newest stands.
   const [switchRefusal, setSwitchRefusal] = useState<(SwitchRefusal & { leftOut?: true }) | null>(null);
@@ -1025,7 +1028,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     ? 'own' : holdsMoney(parked) ? 'other' : null;
   // v2 cart/tabs.tsx uses useAwaitsStore to mark the current paid tab.
   const stripSales = sale.stage.kind === 'receipt' && awaiting ? tillSales.map(tab => tab.current ? { ...tab, awaitingStore: true } : tab) : tillSales;
-  const openOrdersRow = <OpenOrdersStrip sales={stripSales} currency={pricing.currency} listOpen={ordersListOpen}
+  const otherSales = otherCashiersSales(sale.order, parked, session.email, cashierNames);
+  const openOrdersRow = <OpenOrdersStrip sales={stripSales} otherCount={otherSales.length} currency={pricing.currency} listOpen={ordersListOpen}
     position={cartSettings.settings.openOrders}
     onListOpenChange={setOrdersListOpen} onSelect={(id) => switchTo(id)}
     onNew={sale.stage.kind === 'receipt' ? sale.newSale : () => { setOrdersListOpen(false); switchTo(null); }} />;
@@ -1055,7 +1059,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const appliedCoupons = couponsEnabled(session.capabilities) ? <AppliedCoupons key={sale.order.id} sale={removedToast.sale} /> : null;
   const cartContents = !settling && <>
     {/* v2's Open orders list takes the cart's place beside the strip. */}
-    {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
+    {ordersListOpen ? <OpenOrdersList sales={stripSales} others={otherSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> : <>
     {/* v2's header: "Customer" and its chip from the left edge, "+" and Cart settings at the right (row 04a). */}
     <View testID="cart-header" className="flex-row items-center gap-4 px-3">
@@ -1301,7 +1305,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const paidSummaryColumn = !phone && sale.stage.kind === 'receipt' ? <View dataSet={{ print: 'hide' }} className="flex-1 self-stretch" style={{ paddingTop: topInset }}>
     {columnHeader}
     {cartSettings.settings.openOrders === 'top' && openOrdersRow}
-    {ordersListOpen ? <OpenOrdersList sales={stripSales} currency={pricing.currency}
+    {ordersListOpen ? <OpenOrdersList sales={stripSales} others={otherSales} currency={pricing.currency}
       onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> :
       <PaidSummary order={sale.stage.order} posOrder={paidPosOrder ?? sale.stage.posOrder} storeName={receiptStore.name}
         columns={cartSettings.settings.columns} sortItems={cartSettings.settings.sortItems}
