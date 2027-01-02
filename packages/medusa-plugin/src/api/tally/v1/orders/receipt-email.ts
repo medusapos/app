@@ -136,6 +136,7 @@ function soldFigures(order: ReceiptOrder, exponent: number) {
         .map(method => ({ ...charge(method), id: method.id, amount: method.raw_amount.value })),
     })
     const minor = (amount: unknown) => majorToMinor((amount as { raw: Raw }).raw.value, exponent)
+    // @ts-ignore Medusa 2.25.9 measurement: type only
     return { itemTotals: sold.items!.map(item => minor(item.total)), figures: {
       subtotalMinor: minor(sold.subtotal), taxTotalMinor: minor(sold.tax_total), discountTotalMinor: minor(sold.discount_total),
       shippingTotalMinor: minor(sold.shipping_total), totalMinor: minor(sold.total) } }

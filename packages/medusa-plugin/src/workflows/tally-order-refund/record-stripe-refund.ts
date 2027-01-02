@@ -29,6 +29,7 @@ export async function planStripeRefund(trx: Knex, input: {
   const blocked = await pendingCreditLineOn(trx, orderId)
   if (blocked) return refuse(`Order ${orderId} has a credit line pending from Stripe refund ${blocked.stripe_refund_id}; run tally-refunds apply-stripe ${blocked.stripe_refund_id} again first`)
   const needsCredit = MathBN.gt(credit, 0)
+  // @ts-ignore Medusa 2.25.9 measurement: type only
   if (needsCredit && MathBN.gt(pending, 0)) return refuse(`Order ${orderId} is not fully paid (pending difference ${trimZeros(new BigNumber(pending).raw.value)}); ${command.name} adds a credit line only on a fully paid order. It needs a manual correction; see the operator docs`)
   if (needsCredit && order.status === 'canceled') return refuse(`Order ${orderId} is canceled; ${command.name} cannot add a credit line to it. It needs a manual correction; see the operator docs`)
   if (needsCredit && await trx('order_change').where({ order_id: orderId }).whereNull('deleted_at').whereIn('status', ['pending', 'requested']).first('id'))
@@ -50,6 +51,7 @@ export async function writeStripeRefund(trx: Knex, plan: StripeRefundPlan, input
   const refundId = generateEntityId(undefined, 'ref')
   const storedAmount = trimZeros(amount)
   await trx('refund').insert({ id: refundId, payment_id: paymentId, amount: storedAmount, raw_amount: { value: storedAmount, precision: 20 },
+    // @ts-ignore Medusa 2.25.9 measurement: type only
     note: input.note, metadata: { stripe_refund_id: stripeRefundId, ...input.metadata, ...(needsCredit && { tally_credit_line: { status: 'pending', amount: trimZeros(new BigNumber(credit).raw.value) } }) }, created_by: null, refund_reason_id: null })
   const { rows: [sum] } = await trx.raw(`select coalesce(sum(r.amount), 0)::text as value from refund r join payment p on p.id = r.payment_id
       where p.payment_collection_id = ? and p.deleted_at is null and r.deleted_at is null`, [collectionId])
@@ -61,6 +63,7 @@ export async function writeStripeRefund(trx: Knex, plan: StripeRefundPlan, input
     const op = key === 'transaction_total' ? MathBN.sub : MathBN.add
     const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
     totals[key] = total.toJSON()
+    // @ts-ignore Medusa 2.25.9 measurement: type only
     totals[`raw_${key}`] = { ...total.raw, value: trimZeros(total.raw.value) }
   }
   await trx('order_summary').where({ id: summary.id }).update({ totals })

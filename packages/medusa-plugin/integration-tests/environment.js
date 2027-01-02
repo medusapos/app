@@ -19,14 +19,13 @@ module.exports = class extends TestEnvironment {
     this.failing = new Set(Object.values(notYet.failing).flatMap(group => group.tests[file] ?? []))
   }
 
-  handleTestEvent(event) {
-    if (event.name === "setup" && event.testNamePattern) this.partial = true
+  handleTestEvent(event, state) {
     if (event.name === "test_start") {
       if (this.skipped) event.test.mode = "skip"
       else if (this.failing.delete(fullName(event.test))) event.test.failing = true
     }
     // A renamed or removed test must not leave its name behind. A run of some tests only (-t) proves nothing about the rest.
-    if (event.name === "run_finish" && !this.skipped && !this.partial && this.failing.size) {
+    if (event.name === "run_finish" && !this.skipped && !state.testNamePattern && this.failing.size) {
       throw new Error(`not-yet.json names tests that didn't run: ${[...this.failing].join("; ")}`)
     }
   }

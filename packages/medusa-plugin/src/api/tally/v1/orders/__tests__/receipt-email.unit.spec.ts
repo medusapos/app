@@ -147,6 +147,7 @@ function graphOrder({ taxInclusive, lines, shipping, adminShipping, refunds = []
   const live = decorateCartTotals(structuredClone({ items: rows, shipping_methods: methods }) as never)
   const raw = (amount: unknown) => ({ value: (amount as { raw: { value: string } }).raw.value })
   return {
+    // @ts-ignore Medusa 2.25.9 measurement: type only
     ...order, items: rows.map((row, index) => ({ ...row, raw_total: raw(live.items![index].total) })), shipping_methods: methods,
     raw_total: raw(live.total), raw_subtotal: raw(live.subtotal), raw_tax_total: raw(live.tax_total),
     raw_discount_total: raw(live.discount_total), raw_shipping_total: raw(live.shipping_total),
