@@ -44,11 +44,16 @@
         "orders-list.spec.ts": [
           "refuses without auth 401 and without tally_pos:use 403"
         ],
+        "display-signalling.spec.ts": [
+          "C1: TallyUI displaySignallingContract › K1: registerDevice needs the capability, and issues a 22+ character base64url key",
+          "C1: TallyUI displaySignallingContract › K7: a pre-migration till adopts its displays at its first register",
+          "C1: TallyUI displaySignallingContract › a confirm needs the capability and the minting device",
+          "C1: TallyUI displaySignallingContract › mint without the capability is forbidden and makes no code"
+        ],
         "terminal-settings.spec.ts": [
           "I7 authenticates reads and reserves mutations for store editors"
         ],
         "release-approvals.spec.ts": [
-          "approves a manager with the variance right alone and returns their id and name",
           "refuses the requesting cashier's own credentials",
           "requires a token and tally_pos:use"
         ],

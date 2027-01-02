@@ -189,7 +189,7 @@ medusaIntegrationTestRunner({
         const session = await payment.createPaymentSession(collection.id, { provider_id: 'pp_system_default', currency_code: 'eur', amount: 10, data: {} })
         const payload = `{ "id" : "evt_web_1", "type": "payment_intent.succeeded",\n "data": { "object": {
           "object": "payment_intent", "id" : "pi_web_1", "metadata": { "session_id": "${session.id}" } } } }`
-        const Stripe = jest.requireActual('stripe')
+        const Stripe = jest.requireActual(path.resolve(__dirname, '../../node_modules/stripe'))
         const { webhooks } = new Stripe('sk_test_webhook')
         const secret = 'whsec_guard_test'
         const signature = webhooks.generateTestHeaderString({ payload, secret })
