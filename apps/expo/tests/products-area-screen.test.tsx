@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { useState, type ReactNode } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { medusaProductTraits } from '@tallyui/connector-medusa';
+import { createMedusaAdminUserConnector, medusaProductTraits } from '@tallyui/connector-medusa';
 import { MoneyFormatProvider, StoreSettingsError, type ProductEdit, type ProductTraits, type StoreSettings as PricingSettings, type SyncContext, type VariantSummary } from '@tallyui/core';
 import { DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_TILE_FIELDS, ScanHubProvider, useScanHub, useStoreSettings } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
@@ -4606,6 +4606,171 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
     expect(screen.queryByTestId('product-edit-stock-notice-v1')).toBeNull();
     // A login that lost the right is told once, above the table.
     expect(screen.queryByTestId('products-stock-setup')?.textContent).toBe(level === 403 ? PRODUCTS_EDIT_DENIED : undefined);
+  });
+
+  describe('a count of Medusa stock items', () => {
+    const id = 'product-edit-stockOnHand-v1';
+    const level = (stocked_quantity: number, reserved_quantity: number, location_id = 'sloc_1') => ({ location_id, stocked_quantity, reserved_quantity });
+    const item = (location_levels: ReturnType<typeof level>[], required_quantity = 1) => ({ required_quantity, inventory: { location_levels } });
+    const medusa = (...inventory_items: ReturnType<typeof item>[]) => [{ ...medusaProducts[0],
+      variants: [{ ...medusaProducts[0].variants[0], manage_inventory: true, inventory_items }] }];
+    // As the till builds them: only the levels at its own location count.
+    const tillTraits = createMedusaAdminUserConnector({ stockLocationId: 'sloc_1' }).traits.product;
+    const start = async (inventory: ReturnType<typeof item>[], inStock: number, options: Parameters<typeof setUp>[0] = {}) => {
+      const made = setUp(options);
+      made.store.quantity = inStock;
+      const show = (...items: ReturnType<typeof item>[]) => act(async () => publishCatalogue({ ...made.catalogue, traits: tillTraits, products: medusa(...items) }));
+      await show(...inventory);
+      await mountRead();
+      const sent = () => made.writes().map((body) => [body.expectedStockedQuantity, body.stockedQuantity]);
+      return { ...made, show, sent };
+    };
+    const line = () => screen.queryByTestId('product-edit-stock-reserved-v1')?.textContent;
+    const error = () => screen.queryByTestId('product-edit-stock-error-v1')?.textContent;
+    const shown = (cell: HTMLInputElement) => keypad ? screen.getByTestId(`${id}-value`).textContent : cell.value;
+    const keys = (text: string) => { for (const key of text) press(`${id}-keypad-key-${key}`); };
+    /** The store's next count waits for the returned function. */
+    const hold = (fetchMock: ReturnType<typeof setUp>['fetchMock'], stockedQuantity: number) => {
+      let settle!: () => void;
+      const answer = new Promise<void>((resolve) => { settle = resolve; });
+      fetchMock.mockImplementationOnce(() => answer.then(() => Response.json({ variantId: 'v1', inventoryItemId: 'i1',
+        location: { id: 'sloc_1', name: 'Main' }, stockedQuantity })));
+      return () => act(async () => { settle(); });
+    };
+
+    it.each([
+      { row: 1, levels: [level(12, 0)], rest: '12', typed: 9, says: undefined, after: '9' },
+      { row: 2, levels: [level(12, 2)], rest: '10', typed: 11, says: '12 in stock, 2 reserved', after: '9' },
+      { row: 5, levels: [level(12, 2)], rest: '10', typed: 10, says: '12 in stock, 2 reserved', after: '8' },
+      { row: 9, levels: [level(12, 0), level(5, 3, 'sloc_2')], rest: '12', typed: 9, says: undefined, after: '9' },
+      { row: 13, levels: [level(3, 5)], rest: '-2', typed: 8, says: '3 in stock, 5 reserved', after: '3' },
+    ])('row $row: $typed typed after the read is written as the number in stock', async ({ levels, rest, typed, says, after }) => {
+      const { stocked_quantity: inStock } = levels[0];
+      const { sent } = await start([item(levels)], inStock);
+      const cell = await findCell(id);
+      expect(cell.value).toBe(rest);
+      expect(line()).toBeUndefined();
+      await enterCell(cell);
+      expect(shown(cell)).toBe(String(inStock));
+      expect(line()).toBe(says);
+      await typeAndBlur(cell, String(typed));
+      expect(sent()).toEqual([[inStock, typed]]);
+      expect(error()).toBeUndefined();
+      expect(line()).toBeUndefined();
+      expect(cell.value).toBe(after);
+    });
+
+    it('row 6: opened and left untouched, the row says again what can be sold', async () => {
+      const { sent, show } = await start([item([level(12, 2)])], 12);
+      const cell = await findCell(id);
+      await enterCell(cell);
+      expect(shown(cell)).toBe('12');
+      await leaveCell(cell);
+      expect([cell.value, error(), line()]).toEqual(['10', undefined, undefined]);
+      // One more unit is reserved, and then two more are delivered.
+      await show(item([level(12, 3)]));
+      expect(cell.value).toBe('9');
+      await show(item([level(14, 5)]));
+      expect(cell.value).toBe('9');
+      expect(sent()).toEqual([]);
+    });
+
+    it('row 8: the count typed again after the store changed it is not written', async () => {
+      const { sent, show } = await start([item([level(12, 2)])], 12);
+      const cell = await findCell(id);
+      await enterCell(cell);
+      await typeInCell(cell, '9');
+      await show(item([level(11, 2)]));
+      await typeAndBlur(cell, '12');
+      expect(sent()).toEqual([]);
+      expect(error()).toBe('The count changed to 11 while this field was open. Press the field to read it again.');
+      expect(line()).toBe('11 in stock, 2 reserved');
+    });
+
+    it('a refused count keeps the line beside its notice', async () => {
+      const { fetchMock } = await start([item([level(12, 2)])], 12);
+      const cell = await findCell(id);
+      await enterCell(cell);
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 422 }));
+      await typeAndBlur(cell, '9');
+      expect(await screen.findByTestId('product-edit-stock-notice-v1')).toBeTruthy();
+      expect(line()).toBe('12 in stock, 2 reserved');
+    });
+
+    it.runIf(keypad).each([true, false])('rows 3 and 4: the row\'s number typed before the read stops once, then is written (closed before it: %s)', async (closed) => {
+      const { fetchMock, sent } = await start([item([level(12, 2)])], 12);
+      const cell = await findCell(id);
+      for (const written of [[], [[12, 10]]]) {
+        const answer = hold(fetchMock, 12);
+        await enterCell(cell);
+        keys('10');
+        if (closed) await leaveCell(cell);
+        await answer();
+        if (!closed) await leaveCell(cell);
+        expect(sent()).toEqual(written);
+        if (written.length) continue;
+        expect(error()).toBe('10 is what can still be sold: 12 are in stock and 2 of them are reserved. Press the field again to enter the number in stock.');
+        expect(line()).toBe('12 in stock, 2 reserved');
+      }
+      expect([cell.value, error()]).toEqual(['8', undefined]);
+    });
+
+    it.runIf(keypad)('a second fast opening after an untouched one still knows the row\'s number', async () => {
+      const { fetchMock, sent } = await start([item([level(12, 2)])], 12);
+      const cell = await findCell(id);
+      await enterCell(cell);
+      await leaveCell(cell);
+      const answer = hold(fetchMock, 12);
+      await enterCell(cell);
+      keys('10');
+      await leaveCell(cell);
+      await answer();
+      expect(error()).toContain('10 is what can still be sold');
+      expect(sent()).toEqual([]);
+    });
+
+    it.runIf(keypad)('row 7: the row\'s number typed before the read, and the store has changed as well', async () => {
+      const { fetchMock, sent } = await start([item([level(12, 2)])], 15);
+      const cell = await findCell(id);
+      const answer = hold(fetchMock, 15);
+      await enterCell(cell);
+      keys('10');
+      await leaveCell(cell);
+      await answer();
+      expect(sent()).toEqual([]);
+      expect(error()).toBe('The count changed to 15 while this field was open. Press the field to read it again.');
+    });
+
+    it.each([
+      { row: 10, what: 'a kit', inventory: [item([level(60, 0)]), item([level(20, 0)], 2)], reason: 'Made up of several stock items. Count them in Medusa Admin.' },
+      { row: 11, what: 'a pack', inventory: [item([level(60, 0)], 6)], reason: 'Uses 6 of its stock item per sale. Count the single items in Medusa Admin.' },
+    ])('row $row: $what has no box but a reason, in the table and the sheet', async ({ inventory, reason }) => {
+      const { catalogue, fetchMock } = await start(inventory, 60);
+      await findCell('product-edit-basePrice-v1');
+      const tooltip = () => {
+        const trigger = screen.getByTestId('product-stock-v1').parentElement!;
+        fireEvent.focus(trigger);
+        const text = screen.queryByRole('tooltip')?.textContent;
+        fireEvent.blur(trigger);
+        return text;
+      };
+      expect(screen.getByTestId('product-stock-v1').textContent).toBe('10');
+      expect(screen.queryByTestId(id)).toBeNull();
+      expect(tooltip()).toBe(reason);
+      await connect(false, { ...catalogue, traits: tillTraits, products: medusa(...inventory) });
+      expect(tooltip()).toBeUndefined();
+      await connect(true, { ...catalogue, traits: tillTraits, products: medusa(...inventory) });
+      await act(async () => { press('product-open-v1'); });
+      expect(screen.getByTestId('product-edit-basePrice')).toBeTruthy();
+      expect(screen.queryByTestId('product-edit-stockOnHand')).toBeNull();
+      expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+    });
+
+    it('a login without the right keeps its own reason on a kit', async () => {
+      await start([item([level(60, 0)]), item([level(20, 0)])], 60, { editProducts: false });
+      fireEvent.focus((await screen.findByTestId('product-stock-v1')).parentElement!);
+      expect(screen.getByRole('tooltip').textContent).toBe(PRODUCTS_EDIT_DENIED);
+    });
   });
 
   it('S6: -1 and 1.5 show the error line and write nothing', async () => {

@@ -170,15 +170,16 @@ function StockCell({ row }: { row: ProductAreaItem }) {
   const { edit, denied } = useContext(ProductEditing), stockEdit = useContext(StockEditing);
   const offline = useStoreOffline();
   const counted = row.kind === 'variant' && isCounted(row);
-  const text = <Text className={denied && counted ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
+  const locked = !counted ? undefined : denied ? PRODUCTS_EDIT_DENIED : edit && stockEdit && !offline ? row.stockLocked : undefined;
+  const text = <Text className={locked ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}
     testID={`product-stock-${row.id}`}>{row.stock}</Text>;
-  if (denied && counted) return <Tooltip>
+  if (locked) return <Tooltip>
     <TooltipTrigger asChild>
       <Pressable role="none" tabIndex={0} className="items-center">{text}</Pressable>
     </TooltipTrigger>
-    <TooltipContent><Text>{PRODUCTS_EDIT_DENIED}</Text></TooltipContent>
+    <TooltipContent><Text>{locked}</Text></TooltipContent>
   </Tooltip>;
-  return edit && stockEdit && counted
+  return edit && stockEdit && counted && !row.stockLocked
     ? <CellEditor><EditableStockCount row={row} edit={edit} offline={offline} readOnly={text} /></CellEditor> : text;
 }
 
@@ -615,7 +616,7 @@ export default function ProductsAreaScreen() {
   const variantTarget = productTarget && sheetRow ? { ...productTarget, variantId: sheetRow.id } : null;
   const sheetEdit = useProductSheetEdit([
     { controller: offline ? null : edit, target: variantTarget,
-      fields: stockEdit && sheetRow && isCounted(sheetRow) ? ['basePrice', 'stockOnHand'] : ['basePrice'] },
+      fields: stockEdit && sheetRow && isCounted(sheetRow) && !sheetRow.stockLocked ? ['basePrice', 'stockOnHand'] : ['basePrice'] },
     { controller: offline ? null : barcodeController, target: variantTarget, fields: ['sku'] },
     { controller: offline ? null : detailsController, target: openVariantId ? null : productTarget, fields: ['name', 'status', 'categories'] },
   ], openVariantId ? variantTarget : productTarget);

@@ -22,6 +22,10 @@ export type ProductAreaRow = {
   type: string;
   // The variant's option values, "Size: M, Color: Blue" in the product's option order ('' without any).
   attributes: string;
+  // What its one Medusa stock item holds back for orders, per stock location.
+  stockLevels?: { locationId?: string; reserved: number }[];
+  // Why its count can't be typed here, for a variant made of several stock items or several units of one.
+  stockLocked?: string;
 };
 
 /** The product type's value: the document's own `type.value`, else the `type_id` looked up in `types`, else ''. */
@@ -126,6 +130,8 @@ export function listProductCollections(products: readonly unknown[], titles: Rea
 
 export const PRODUCTS_ADMIN_NOTE = 'Products are read-only here. Edit names, prices and stock in Medusa Admin.';
 export const PRODUCTS_EDIT_DENIED = "You don't have permission to edit products. An administrator can grant it in Medusa Admin.";
+export const PRODUCTS_STOCK_KIT = 'Made up of several stock items. Count them in Medusa Admin.';
+export const PRODUCTS_STOCK_PACK = (units: number) => `Uses ${units.toLocaleString()} of its stock item per sale. Count the single items in Medusa Admin.`;
 export const PRODUCT_SHEET_OFFLINE = 'Changes need a connection.';
 
 const listed = (items: string[]) => items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join('');
@@ -191,6 +197,26 @@ export function productAreaStockLine(row: Pick<ProductAreaRow, 'stock' | 'stockS
   return row.stock === label ? label : `${row.stock} · ${label}`;
 }
 
+function variantInventory(doc: unknown, variantId: string): Pick<ProductAreaRow, 'stockLevels' | 'stockLocked'> {
+  const variants = (doc as { variants?: unknown } | null)?.variants;
+  const variant = Array.isArray(variants) ? variants.find((item) => item?.id === variantId) : undefined;
+  if (variant?.manage_inventory === false || !Array.isArray(variant?.inventory_items)) return {};
+  const items = variant.inventory_items.filter(Boolean);
+  if (items.length > 1) return { stockLocked: PRODUCTS_STOCK_KIT };
+  const units = Number(items[0]?.required_quantity ?? 1);
+  if (units > 1) return { stockLocked: PRODUCTS_STOCK_PACK(units) };
+  const levels = items[0]?.inventory?.location_levels;
+  if (!Array.isArray(levels) || !levels.length) return {};
+  return { stockLevels: levels.map((level) => ({
+    ...(level?.location_id == null ? {} : { locationId: String(level.location_id) }), reserved: Number(level?.reserved_quantity) || 0 })) };
+}
+
+/** The units reserved at the location; levels that name no location all count, as in TallyUI's stock trait. */
+export function reservedUnits({ stockLevels = [] }: Pick<ProductAreaRow, 'stockLevels'>, locationId?: string): number {
+  const located = stockLevels.some((level) => level.locationId !== undefined);
+  return stockLevels.reduce((sum, level) => !located || level.locationId === locationId ? sum + level.reserved : sum, 0);
+}
+
 /** One row per sellable variant, as the Sale's catalogue lists them; `types` maps a product type id to its value. */
 export function productAreaRows(products: readonly unknown[], traits: ProductTraits, currency: string,
   types?: ReadonlyMap<string, string>, pricing?: StoreSettings): ProductAreaRow[] {
@@ -227,6 +253,7 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
       imageUrl: traits.getImageUrl(product),
       type: productTypeValue(product, types),
       attributes: variantAttributes(product, variant.id),
+      ...variantInventory(product, variant.id),
     };
     if (!taxContext || !resolved || row.price === '—') return row;
     try {
@@ -247,7 +274,7 @@ export function productAreaRows(products: readonly unknown[], traits: ProductTra
 }
 
 // v2's Expanded rows: a product with several sellable variants has a row of its own, its variants open as rows under it.
-export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'onSale' | 'attributes'> & {
+export type ProductAreaProduct = Omit<ProductAreaRow, 'sku' | 'barcode' | 'onSale' | 'attributes' | 'stockLevels' | 'stockLocked'> & {
   sku: ''; barcode: ''; onSale: false; attributes: '';
   // One "<group>: <value>, <value>" line per option group, as v2's "Size: XS, S, M".
   options: { name: string; values: string[] }[];
