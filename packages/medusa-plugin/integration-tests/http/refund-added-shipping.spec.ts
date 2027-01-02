@@ -846,6 +846,28 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 1100, { totalMinor: 1100 })
       })
 
+      it('measure versions', async () => {
+        let out = ''
+        const rows = async (name: string, sale: Sale) => {
+          const items = await db()('order_item').where({ order_id: sale.orderId }).orderBy('version').orderBy('item_id')
+            .select('version', 'item_id', 'quantity', 'return_requested_quantity as req', 'return_received_quantity as rec', 'return_dismissed_quantity as dis', 'unit_price', 'deleted_at')
+          out += `${name} ${items.map((i: Row) => `v${i.version}${i.item_id === sale.lineId ? 'A' : 'B'} q${Number(i.quantity)} req${Number(i.req)} rec${Number(i.rec)} dis${Number(i.dis)} p${i.unit_price}${i.deleted_at ? 'DEL' : ''}`).join(', ')};`
+          const changes = await db()('order_change').where({ order_id: sale.orderId }).orderBy('created_at').select('version', 'change_type', 'status')
+          out += `${name} changes ${changes.map((c: Row) => `${c.version}:${c.change_type}:${c.status}`).join(' ')};`
+          const refunds = await db()('tally_refund').where({ order_id: sale.orderId }).orderBy('created_at').select('*')
+          out += `${name} refunds ${refunds.map((r: Row) => JSON.stringify({ lines: r.lines, total: r.total_minor })).join(' | ')};keys ${Object.keys(refunds[0]).join(' ')};`
+        }
+        await tax(7)
+        const one = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await backB(one)
+        await ask(one, 1, 0, 544, { totalMinor: 544 })
+        await price(one, 7.62)
+        await payInAdmin(one.orderId, 0.01)
+        await ask(one, 1, 0, 816, { totalMinor: 816 })
+        await rows('S1', one)
+        throw new Error('MEAS ' + out)
+      })
+
       it('Q91: shipping was added beside the raised price of A, and the till waits until both are paid', async () => {
         const sale = await sellAB()
         await price(sale, 14)
