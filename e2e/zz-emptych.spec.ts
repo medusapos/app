@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { adminToken, backend, openArea, signIn } from './helpers';
+import type { Page } from '@playwright/test';
+import { adminToken, backend, expect, openArea, signIn, test } from './helpers';
 
 const OUT = 'test-results/shots';
 
