@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import type { OrderStatus } from '@tallyui/components';
 import { ConnectorUnauthorizedError, CustomerServiceError, type PaymentMethodKind, type StoreOrder, type StoreOrderPage, type StoreOrderRefund, type SyncContext } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, orderFiltersQuery, type OrderFilterValue, type PosOrder } from '@tallyui/pos';
-import { loadOrderRowDetails, type OrderRowAddresses, type StoreOrderTenderedChange } from './order-billing';
+import { loadOrderRowDetails, type OrderRowAddresses, type OrderUnsettled, type StoreOrderTenderedChange } from './order-billing';
 import { readFetch } from './limited-fetch';
 import { receiptDetailFigures } from './order-detail';
 import { GUEST_CUSTOMER, ordersScreenFilterFields } from './order-filters';
@@ -105,7 +105,8 @@ const NO_KINDS: ReadonlyMap<string, readonly PaymentMethodKind[] | null> = new M
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const NO_TENDERED: ReadonlyMap<string, StoreOrderTenderedChange | null> = new Map();
 const NO_THUMBNAILS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
-const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS, fulfilments: NO_NOTES });
+const NO_UNSETTLED: ReadonlyMap<string, OrderUnsettled | null> = new Map();
+const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS, fulfilments: NO_NOTES, unsettled: NO_UNSETTLED });
 // `applied`: the last read each order's details came from. `noteSaved`: the last read sent before the order's note was saved.
 const rowDetailReads = (context: SyncContext) =>
   ({ context, live: true, sent: 0, applied: new Map<string, number>(), noteSaved: new Map<string, number>() });
@@ -185,7 +186,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
-    loadOrderRowDetails(reads.context, ids).then(({ addresses, billing: found, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments }) => {
+    loadOrderRowDetails(reads.context, ids).then(({ addresses, billing: found, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments, unsettled }) => {
       const fresh = [...found].filter(([id]) => reads.live && (reads.applied.get(id) ?? 0) < sent);
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
@@ -244,6 +245,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         fulfilments: new Map([
           ...[...(before.context === reads.context ? before.fulfilments : [])].filter(([id]) => !freshIds.has(id)),
           ...[...fulfilments].filter(([id]) => freshIds.has(id)),
+        ]),
+        unsettled: new Map([
+          ...[...(before.context === reads.context ? before.unsettled : [])].filter(([id]) => !freshIds.has(id)),
+          ...[...unsettled].filter(([id]) => freshIds.has(id)),
         ]),
         byId: new Map([...(before.context === reads.context ? before.byId : []), ...fresh]) }));
     }, (error: unknown) => {
@@ -428,6 +433,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     tendered: billing.context === context ? billing.tendered : NO_TENDERED,
     thumbnails: billing.context === context ? billing.thumbnails : NO_THUMBNAILS,
     fulfilments: billing.context === context ? billing.fulfilments : NO_NOTES,
+    unsettled: billing.context === context ? billing.unsettled : NO_UNSETTLED,
   };
 }
 

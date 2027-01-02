@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogTitle, OrderDetail, Tabs, TabsContent, Tab
 import { formatMoney, type PaymentMethodKind, type StoreOrder } from '@tallyui/core';
 import { buildReceiptDataFromStoreOrder, type PosRefundCollection } from '@tallyui/pos';
 import { TILL_PAYMENT_METHODS } from '../lib/card-payments';
-import type { StoreOrderTenderedChange } from '../lib/order-billing';
+import type { OrderUnsettled, StoreOrderTenderedChange } from '../lib/order-billing';
 import { orderFulfilmentText, storeOrderPaymentLabel } from '../lib/orders-table';
 import { useOutboxOrders } from '../lib/outbox-context';
 import { OWN_PAYMENT_REFUND_PLUGIN_CONTRACT } from '../lib/plugin-contract';
@@ -19,6 +19,7 @@ import { useDiscardQuestion } from './discard-question';
 import { EditView, type StoreOrderEdit } from './order-edit-view';
 import { refundsOffered, useOrderRefundFlow } from './order-refund-flow';
 import { isPartiallyRefunded, NetPaymentRow, OrderRefundsSection, RefundRow } from './order-refunds-section';
+import { OrderUnsettledNotice, unsettledSentences } from './order-unsettled-notice';
 import { PosSourceBadge } from './orders-table';
 import { OverlayBackStep } from './overlay-back-step';
 import { PanelClose } from './panel-close';
@@ -32,7 +33,7 @@ import { SummaryPaymentRow } from './summary-payments';
 // A sale another till took refunds here as the till's own (row 84); a same-channel web order refunds to its own payment
 // from plugin contract 20 (ae13), and in Admin before that.
 // `onReopen` draws v2's Re-open: a new sale with the order's lines and customer (lib/reopen-order.ts), never an edit.
-export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, fulfilment, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
+export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onClose, formatDate, billing, phone, shipping, taxIds, note, cashier, tillKinds, tendered, capturedAt, fulfilment, unsettled, thumbnails, onReopen, onSync, receiptEmail, refundOrder, refundOrderFromThisCopy, refunds, refundStamps, refundDetails, onRetryRefundDetails, edit }: {
   refundDetails?: 'loading' | 'failed'; onRetryRefundDetails?: () => void;
   edit?: StoreOrderEdit;
   refundStamps?: ReadonlyMap<string, { createdAt: string; by?: string }>;
@@ -54,6 +55,8 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   capturedAt?: string | null;
   /** Medusa's fulfilment status, from the same row read. */
   fulfilment?: string | null;
+  /** What an order changed in Medusa Admin still has open, from the same row read. */
+  unsettled?: OrderUnsettled | null;
   /** Product pictures by Medusa line id from the table's row read. */
   thumbnails?: ReadonlyMap<string, string>;
   onReopen?: (order: StoreOrder) => void;
@@ -102,6 +105,7 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
   const adminNotice = !refundsOffered(session?.capabilities) || !order ? null
     : (!order.clientOrderId && !ownPayment) || (ownPayment && refusal === 'lines_unknown') ? REFUND_ADMIN_TEXT.lines_unknown
     : refusal === 'own_payment_remainder' || refusal === 'rounding_unknown' ? REFUND_ADMIN_TEXT[refusal] : null;
+  const open = unsettledSentences(unsettled, { money, capturedAt, refundWaiting: pendingRefunds.length > 0 });
   // This till's outbox may not hold the sale, so a queued email carries the store's order id.
   const { emailReceipt, notice } = useSheetReceiptEmail({ receiptEmail, saleId: order?.clientOrderId, orderId: order?.id,
     queueOrderId: order?.id, defaultEmail: order?.customer?.email, initialView });
@@ -164,12 +168,13 @@ export function StoreOrderDetailSheet({ order, initialView, onReceiptChange, onC
             <Text className="flex-1 text-base font-medium text-foreground">{storeOrderPaymentLabel(order, payment, tillKinds)}</Text>
             <Text className="text-sm tabular-nums text-foreground">{money(payment.amountMinor)}</Text>
           </View>)}
-          {order.clientOrderId && order.needsPayment !== true && refundedMinor === null
+          {open ? <OrderUnsettledNotice sentences={open} testID="store-order-detail" />
+            : order.clientOrderId && order.needsPayment !== true && refundedMinor === null
             && !order.lines.some(line => (line.returnedQuantity ?? 0) > 0)
             && paidMinor >= order.totalMinor
             ? <Text testID="store-order-detail-paid-in-full" className="text-sm text-success">Paid in full</Text> : null}
           {refundedMinor !== null ? <RefundRow testID="store-order-detail-refunded" money={money} refundedMinor={refundedMinor} /> : null}
-          {adminNotice ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
+          {adminNotice && !(open?.giveBack && adminNotice === REFUND_ADMIN_TEXT.lines_unknown) ? <Text testID="store-order-refund-admin" className="text-sm text-muted-foreground">{adminNotice}</Text> : null}
           <OrderRefundsSection storeOrder={refundable} pending={pendingRefunds} money={money} testID="store-order-refunds" stamps={refundStamps} formatDate={formatDate}
             details={refundDetails} onRetry={onRetryRefundDetails} />
         </View>}

@@ -1,4 +1,4 @@
-import { ConnectorUnauthorizedError, CustomerServiceError, type OrderAddress, type PaymentMethodKind, type SyncContext } from '@tallyui/core';
+import { ConnectorUnauthorizedError, CustomerServiceError, minorUnitDigits, moneyFromMajor, type OrderAddress, type PaymentMethodKind, type SyncContext } from '@tallyui/core';
 import { mapAddress } from './customer-billing';
 
 // The Billing Address cell omits name and company. Phone is read separately for the Customer block only.
@@ -54,6 +54,25 @@ export function storeOrderTenderedChange(order: unknown): StoreOrderTenderedChan
   return isFigure(tenderedMinor) && isFigure(changeMinor) ? { tenderedMinor, changeMinor } : null;
 }
 
+/** What an order changed in Medusa Admin still has open: above 0 the customer owes, below 0 the shop does. */
+export type OrderUnsettled = { owedMinor: number; inReturn: { name: string; quantity: number }[] };
+
+// Null when nothing is open, a figure can't be read, or the order is canceled.
+function orderUnsettled(order: { status?: unknown; currency_code?: unknown; summary?: unknown; credit_lines?: unknown; items?: unknown }): OrderUnsettled | null {
+  const { status, currency_code: currency, credit_lines: credits } = order;
+  const difference = (order.summary as { pending_difference?: unknown } | null | undefined)?.pending_difference;
+  if (status === 'canceled' || typeof currency !== 'string' || typeof difference !== 'number' || !Array.isArray(credits)
+    || credits.some((credit) => typeof credit?.amount !== 'number')) return null;
+  const credited = credits.reduce((sum: number, credit) => sum + Math.abs(credit.amount), 0) * 10 ** minorUnitDigits(currency) >= 1;
+  const minor = credited ? 0 : moneyFromMajor(Math.abs(difference), currency)?.amount ?? 0;
+  const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+  const inReturn = (Array.isArray(order.items) ? order.items : []).flatMap((item) => {
+    const quantity = item?.detail?.return_requested_quantity;
+    return typeof quantity === 'number' && quantity > 0 ? [{ name: text(item.title) || text(item.product_title), quantity }] : [];
+  });
+  return minor || inReturn.length ? { owedMinor: difference < 0 && minor ? -minor : minor, inReturn } : null;
+}
+
 /** The store orders' formatted billing addresses, phones, tender kinds, notes and cashier refs by id: null for none; absent when not answered.
  *  TallyUI's StoreOrder has no billing address, so the app reads it from Medusa, as loadCustomerAddresses does. */
 export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
@@ -71,10 +90,12 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   const tendered = new Map<string, StoreOrderTenderedChange | null>();
   const thumbnails = new Map<string, Map<string, string>>();
   const fulfilments = new Map<string, string | null>();
-  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments };
+  const unsettled = new Map<string, OrderUnsettled | null>();
+  if (ids.length === 0) return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments, unsettled };
   const query = ids.map((id) => `id[]=${encodeURIComponent(id)}`).join('&');
   const fields = ['id', ...ADDRESS_FIELDS.map((field) => `billing_address.${field}`), 'billing_address.phone', ...ADDRESS_FIELDS.map((field) => `shipping_address.${field}`), 'metadata',
-    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'payment_collections.payments.captured_at', 'updated_at', 'items.id', 'items.thumbnail'].join(',');
+    'payment_collections.payments.id', 'payment_collections.payments.canceled_at', 'payment_collections.payments.captured_at', 'updated_at', 'items.id', 'items.thumbnail',
+    'status', 'currency_code', 'summary', 'credit_lines.amount', 'items.title', 'items.product_title', 'items.detail.return_requested_quantity'].join(',');
   let response: Response;
   try {
     response = await (context.fetch ?? fetch)(`${context.baseUrl}/admin/orders?${query}&limit=${ids.length}&fields=${fields}`,
@@ -86,7 +107,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
   if (!Array.isArray(body?.orders)) throw new CustomerServiceError('server', 'unexpected response', { status: response.status });
   const asked = new Set(ids);
   for (const order of body.orders as { id?: unknown; updated_at?: unknown; fulfillment_status?: unknown; billing_address?: Record<string, unknown>; shipping_address?: Record<string, unknown>;
-    items?: unknown;
+    items?: unknown; status?: unknown; currency_code?: unknown; summary?: unknown; credit_lines?: unknown;
     metadata?: { tally_note?: unknown; tally_cashier_ref?: unknown; tally_customer_billing?: unknown; tally_customer_shipping?: unknown; tally_client_id?: unknown; tally_register_id?: unknown } }[]) {
     if (typeof order?.id !== 'string' || !asked.has(order.id)) continue;
     const stored = order.billing_address;
@@ -103,6 +124,7 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     thumbnails.set(order.id, pictures);
     // Medusa's order list answers this without being asked for it.
     fulfilments.set(order.id, typeof order.fulfillment_status === 'string' ? order.fulfillment_status : null);
+    unsettled.set(order.id, orderUnsettled(order));
     const note = order.metadata?.tally_note;
     notes.set(order.id, typeof note === 'string' ? note.trim() || null : null);
     const updated = order.updated_at;
@@ -146,5 +168,5 @@ export async function loadOrderRowDetails(context: SyncContext, ids: string[]) {
     billing.set(order.id, formatOrderAddress(billingAddress));
     shipping.set(order.id, formatOrderAddress(shippingAddress));
   }
-  return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments };
+  return { addresses, billing, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments, unsettled };
 }
