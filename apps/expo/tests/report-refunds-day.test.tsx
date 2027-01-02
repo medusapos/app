@@ -61,7 +61,7 @@ async function mount(local: PosOrder[], { days = 0, pluginContract = 23 } = {}) 
   for (const order of local) await store.orders.insert(order);
   const session = { baseUrl, email: 'admin@store.test', token: 'token', capabilities: { orderCreate: 1, orderRefund: 1, pluginContract } } as Session;
   const filters = filtersOn(days);
-  const inWindow = (orders: PosOrder[]) => countedSales(orders.filter((order) => order.createdAt >= localDayStartIso(day(days))));
+  const inWindow = (orders: PosOrder[]) => countedSales(orders.filter((order) => [order.createdAt, order.sendAt ?? ''].some((at) => at >= localDayStartIso(day(days)))));
   const options = { period: filters.range, active: true, online: true };
   const view = renderHook(({ sales }) => useReportStoreRefunds(session, filters.range, sales, store.orders, options), { initialProps: { sales: inWindow(local) } });
   const figures = (sales = inWindow(local)) => {
@@ -217,6 +217,32 @@ describe('a refund counts on its day: the reads', () => {
     const view = await mount([sale('reopened', 0, { storeOrderId: 'store-1' })]);
     await view.settled('ready');
     expect(view.figures().figures.refunds).toMatchObject({ count: 1, amountMinor: 400 });
+  });
+
+  it.each([[0, 400], [1, 0], [2, 0]])('resend row 8: sold with the clock ahead, sent again 2 days ago, refunded today: the day %i days ago shows %i', async (days, amountMinor) => {
+    const order = storeOrder('store-1', 'resent', [refund('r1')], 2);
+    listOrders.mockResolvedValue({ orders: [order], hasMore: false });
+    fetchMock.mockImplementation(async () => answer([order]));
+    getOrders.mockResolvedValue([order]);
+    const view = await mount([sale('resent', 1, { sendAt: daysAgo(2).toISOString() })], { days });
+    await view.settled('ready');
+    const { figures, periodOrders } = view.figures();
+    expect(figures.refunds).toMatchObject({ count: amountMinor ? 1 : 0, amountMinor });
+    expect([figures.totals.orderCount, periodOrders.length]).toEqual(days === 2 ? [1, 1] : [0, 0]);
+  });
+
+  it('resend row 10: a sale of yesterday sent again and refunded today counts once each, and is no older sale', async () => {
+    const order = storeOrder('store-1', 'resent', [refund('r1')], 0);
+    listOrders.mockResolvedValue({ orders: [order], hasMore: false });
+    fetchMock.mockImplementation(async () => answer([order]));
+    getOrders.mockResolvedValue([order]);
+    const view = await mount([sale('resent', 1, { sendAt: daysAgo(0).toISOString() })]);
+    await view.settled('ready');
+    const { figures, periodOrders } = view.figures();
+    expect(figures.totals).toMatchObject({ orderCount: 1, grossMinor: 1000, grossAfterRefundsMinor: 600 });
+    expect(figures.refunds).toMatchObject({ count: 1, amountMinor: 400, orders: 1 });
+    expect(periodOrders.map(({ id }) => id)).toEqual(['resent']);
+    expect(view.result.current).toMatchObject({ olderSales: [] });
   });
 
   it('an old refused sale found with the sale that replaced it: only the new sale\'s refund counts', async () => {

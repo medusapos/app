@@ -4,7 +4,7 @@ import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { Button, I18nProvider, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
-import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
+import { comparisonRange, presetRange } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
 import { CatalogueRead } from '../components/catalogue-read';
 import { ClosuresView } from '../components/closures-view';
@@ -23,8 +23,9 @@ import { openerName } from '../lib/open-session';
 import { useOutboxContext } from '../lib/outbox-context';
 import { useRegister } from '../lib/register-context';
 import { INCOMPLETE_ORDERS, isPanelCard, reportPanel, reportPanelCsv, reportPanelHtml, unreadableOrders, UNADOPTED_CARDS, type PanelCardId } from '../lib/report-panels';
+import { usePeriodSales } from '../lib/period-sales';
 import { useReportStoreRefunds } from '../lib/report-refunds';
-import { catalogueLineJoin, countedSales, downloadCsv, localDayStartIso, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
+import { catalogueLineJoin, downloadCsv, otherCurrencyFigures, reportCategoryOptions, reportScope, salesRoomFigures, STATUS_OPTIONS } from '../lib/reports';
 import { defaultStorage } from '../lib/session';
 import { useSession } from '../lib/session-context';
 import { useEscapeBack } from '../lib/use-escape-back';
@@ -63,7 +64,6 @@ export default function ReportsScreen() {
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     status: 'all', cashierId: null, registerId: null,
   }, saved => saved.preset === 'custom' ? saved : { ...saved, range: presetRange(saved.preset, new Date(), 'device') });
-  const [sales, setSales] = useState<PosOrder[]>([]);
   const { closureId: routeId } = useLocalSearchParams();
   const [closureId, setClosureId] = useState(typeof routeId === 'string' && routeId ? routeId : undefined);
   const [view, setView] = useAreaState<'sales' | 'closures'>(session, 'reports.view', closureId ? 'closures' : 'sales',
@@ -99,11 +99,7 @@ export default function ReportsScreen() {
     const compare = comparisonRange(filters.range, filters.compare, filters.preset === 'custom' ? undefined : filters.preset);
     return filters.range.from < compare.from ? filters.range.from : compare.from;
   }, [filters]);
-  useEffect(() => {
-    if (!orders) return;
-    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(windowFrom) } } }).subscribe((rows) => setSales(countedSales(rows)));
-    return () => subscription.unsubscribe();
-  }, [orders, windowFrom]);
+  const sales = usePeriodSales(orders, windowFrom);
   const refundsWindow = useMemo(() => ({ from: windowFrom, to: filters.range.to }), [windowFrom, filters.range.to]);
   const networkOnline = useNetworkOnline();
   const inFront = usePathname() === '/reports';

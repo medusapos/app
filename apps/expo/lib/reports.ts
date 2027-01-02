@@ -15,6 +15,9 @@ export function countedSales(orders: readonly PosOrder[]): PosOrder[] {
   });
 }
 
+/** When a sale counts in Reports: a sale sent again after the till's clock was put right counts then, as the store has it. */
+export const saleTime = (order: Pick<PosOrder, 'createdAt' | 'sendAt'>): string => order.sendAt ?? order.createdAt;
+
 export function localDay(at: Date): string {
   return `${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
 }
@@ -161,7 +164,7 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
   const olderCounted = older.filter((order) => !inHand.has(order.id) && matches(order) && !leftOut?.has(order.id) && saleFigures(order).counts);
   const listed = refunds && [...counted.map((sale) => sale.order), ...olderCounted]
     .flatMap((order) => (refunds.get(order.id) ?? []).map((refund): PeriodRefund => ({ ...refund, order })));
-  const dated = listed?.map(({ id, amountMinor, order, at = order.createdAt }): ReportRefund => ({ id, orderId: order.id, at, amountMinor }));
+  const dated = listed?.map(({ id, amountMinor, order, at = saleTime(order) }): ReportRefund => ({ id, orderId: order.id, at, amountMinor }));
   // TallyUI ignores the hourly bucket for multi-day ranges.
   const options = { range: filters.range, compare, timezone: 'device', bucket: 'hour', ...(dated ? { refunds: dated } : {}) } as const;
   const groupRows = (field: 'registerId' | 'cashierRef'): SummaryGroupRow[] => {
@@ -194,12 +197,12 @@ export function salesRoomFigures(orders: readonly PosOrder[], filters: SalesFilt
     ...(productCategoryId ? { categoryFigures: salesFigures({ ...options, orders: reportOrders.map((order) => ({
       ...order, lines: order.lines.filter((line) => line.category?.id === productCategoryId),
     })).filter((order) => order.lines.length > 0) }) } : {}),
-    notSentCount: matching.filter((order) => order.syncStatus === 'pending' && inRange(order.createdAt, filters.range, 'device')).length,
-    periodOrders: matching.filter((order) => inRange(order.createdAt, filters.range, 'device'))
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
+    notSentCount: matching.filter((order) => order.syncStatus === 'pending' && inRange(saleTime(order), filters.range, 'device')).length,
+    periodOrders: matching.filter((order) => inRange(saleTime(order), filters.range, 'device'))
+      .sort((a, b) => (saleTime(a) < saleTime(b) ? 1 : saleTime(a) > saleTime(b) ? -1 : 0)),
     // Newest first; those without an instant of their own last, as their sales stand in the Orders panel.
     periodRefunds: (listed ?? []).filter((_, index) => inPeriod.has(dated![index])).sort((a, b) => Number(!a.at) - Number(!b.at)
-      || Date.parse(b.at ?? b.order.createdAt) - Date.parse(a.at ?? a.order.createdAt)),
+      || Date.parse(b.at ?? saleTime(b.order)) - Date.parse(a.at ?? saleTime(a.order))),
   };
 }
 

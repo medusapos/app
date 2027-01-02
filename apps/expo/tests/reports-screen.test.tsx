@@ -675,6 +675,16 @@ describe('ReportsScreen', () => {
     const usd = closureContext('USD', { name: 'Test shop' }).formatMoney('5.00');
     expect(screen.getByTestId('reports-currency-USD').textContent).toBe(`USD: ${usd} · 1 order · average ${usd}`);
   });
+  it('counts a sale of five days ago and one dated tomorrow, both sent again today', async () => {
+    const days = (by: number) => new Date(Date.now() + by * 86_400_000).toISOString();
+    await store.orders.insert(order(1200, 'cash', { createdAt: days(-5), sendAt: days(0) }));
+    await store.orders.insert(order(800, 'cash', { createdAt: days(1), sendAt: days(0) }));
+    await store.orders.insert(order(300, 'cash', { createdAt: days(0), sendAt: days(-5) }));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('hero-total').textContent).toBe(closureContext('EUR', { name: 'Test shop' }).formatMoney('20.00')));
+    expect(screen.getByTestId('card-orders-figure').textContent).toBe('2');
+  });
+
   it.each([false, true])('counts a refused sale once with a replacement present: %s', async (replaced) => {
     const refused = order(900, 'cash', { syncStatus: 'rejected' });
     await store.orders.insert(order(1550, 'cash'));
