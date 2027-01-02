@@ -23,7 +23,7 @@ type Migration = {
 // v0.1.0: @tallyui/pos 2.0.0 wrote these versions; 3.3.0 migrates orders to v8 with these outputs.
 // v0.2.0: @tallyui/pos 3.8.0's schemas (src/pos-order/schema.ts, src/register/schemas.ts, src/register/register-commands.ts,
 // src/order/order-drafts.ts) as the app's order-store.ts adds them; the current build stores the same, except pos_orders,
-// which moves to v39 (TallyUI 3.13.0 to v11, 3.19.0 to v12, 4.0.0 to v19, 4.2.0 to v20, 5.0.0 to v21, 5.1.0 to v22, 5.2.0 to v23, 5.5.0 to v24, 5.9.0 to v25, 6.8.0 to v26, 6.12.0 to v27, 6.14.0 to v28, 6.15.0 to v29, 6.18.0 to v30, 6.33.0 to v31, 6.34.0 to v32, 6.57.0 to v34, 6.58.0 to v35, 6.60.0 to v36, 6.62.0 to v37, 6.63.0 to v39), and register_sessions, which TallyUI 4.0.0 moves to v2, 6.52.0 to v3 and 6.63.0 to v4.
+// which moves to v40 (TallyUI 3.13.0 to v11, 3.19.0 to v12, 4.0.0 to v19, 4.2.0 to v20, 5.0.0 to v21, 5.1.0 to v22, 5.2.0 to v23, 5.5.0 to v24, 5.9.0 to v25, 6.8.0 to v26, 6.12.0 to v27, 6.14.0 to v28, 6.15.0 to v29, 6.18.0 to v30, 6.33.0 to v31, 6.34.0 to v32, 6.57.0 to v34, 6.58.0 to v35, 6.60.0 to v36, 6.62.0 to v37, 6.63.0 to v39, 6.65.0 to v40), and register_sessions, which TallyUI 4.0.0 moves to v2, 6.52.0 to v3 and 6.63.0 to v4.
 const RELEASE_EXPECTATIONS: Record<string, Migration | { kind: 'identity'; stored: Stored }> = {
   'v0.1.0': {
     kind: 'migration',
@@ -541,7 +541,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.65.0 with pos
       const NEW = await dump(page);
       await closeGated(page);
       expect(NEW.rxdbVersion).toStrictEqual(currentRef.rxdb);
-      // TallyUI 3.13.0's identity migrations 9-11, 3.19.0's 12, 4.0.0's 13-19, 4.2.0's 20, 5.0.0's 21, 5.1.0's 22, 5.2.0's 23, 5.5.0's 24, 5.9.0's 25, 6.8.0's 26, 6.12.0's 27, 6.14.0's 28, 6.15.0's 29, 6.18.0's 30, 6.33.0's 31, 6.34.0's 32, 6.57.0's 33 and 34, 6.58.0's 35, 6.60.0's 36, 6.62.0's 37 and 6.63.0's 38 and 39 move pos_orders to v39; 4.0.0's
+      // TallyUI 3.13.0's identity migrations 9-11, 3.19.0's 12, 4.0.0's 13-19, 4.2.0's 20, 5.0.0's 21, 5.1.0's 22, 5.2.0's 23, 5.5.0's 24, 5.9.0's 25, 6.8.0's 26, 6.12.0's 27, 6.14.0's 28, 6.15.0's 29, 6.18.0's 30, 6.33.0's 31, 6.34.0's 32, 6.57.0's 33 and 34, 6.58.0's 35, 6.60.0's 36, 6.62.0's 37, 6.63.0's 38 and 39 and 6.65.0's 40 move pos_orders to v40; 4.0.0's
       // register_sessions migration 2 moves it to v2 and sets count_note to null on every row;
       // 6.52.0's migration 3 moves it to v3 and does the same for the opening count (counted, held, held orders) and closed_without;
       // 6.63.0's migration 4 moves it to v4 and does the same for opening_clock. Nothing else changes.

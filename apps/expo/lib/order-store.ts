@@ -295,20 +295,20 @@ export async function closeOrderStores(): Promise<void> {
 // v1 is the current v6 minus the additions of v2 to v6 (`lateSessionId`, `display`, `taxByRate`; the `sessionId`
 // index and maxLength, `sentVersion`, `downgradedFrom`; `localWarnings`, `serverFailures`; the required `taxRounding`),
 // and v0 is v1 minus its only addition (`sessionId`; TallyUI #123).
-// Both versions predate v28's `toCheckSessionId`, v35's `captureChangedAt` and v37's `noSessionTakenAt`, each a
-// property and an index.
+// Both versions predate v28's `toCheckSessionId`, v35's `captureChangedAt`, v37's `noSessionTakenAt` and v40's
+// `otherSessionTakenAt`, each a property and an index.
 // - SeedLegacyOrder: v0 into a backend's legacy Dexie order database (the pre-SQLite builds were all v0);
 // - SeedV0Order / SeedV1Order: v0 / v1 into its SQLite order store, then end the worker;
 // - FailNextOrderStoreOpen: arms the check above so the next openOrderStore rejects once with `code`.
 if (process.env.EXPO_PUBLIC_E2E_DEBUG === '1' && typeof window !== 'undefined') {
   const { lateSessionId: _late, display: _display, taxByRate: _taxByRate, sentVersion: _sent, downgradedFrom: _down,
     localWarnings: _local, serverFailures: _failures, taxRounding: _rounding, toCheckSessionId: _toCheckSession,
-    captureChangedAt: _captureChanged, noSessionTakenAt: _noSessionTaken, ...current } = posOrderSchema.properties;
+    captureChangedAt: _captureChanged, noSessionTakenAt: _noSessionTaken, otherSessionTakenAt: _otherSessionTaken, ...current } = posOrderSchema.properties;
   const { sessionId: _session, ...v0Properties } = current;
   const v1Properties = { ...v0Properties, sessionId: { type: 'string' } };
   const older = { ...posOrderSchema, required: posOrderSchema.required!.filter((key) => key !== 'taxRounding'),
     indexes: posOrderSchema.indexes!.filter((index) => index !== 'sessionId' && index !== 'toCheckSessionId' && index !== 'captureChangedAt'
-      && index !== 'noSessionTakenAt') };
+      && index !== 'noSessionTakenAt' && index !== 'otherSessionTakenAt') };
   const olderSchemas = {
     0: { ...older, version: 0, properties: v0Properties as typeof posOrderSchema.properties },
     1: { ...older, version: 1, properties: v1Properties as typeof posOrderSchema.properties },

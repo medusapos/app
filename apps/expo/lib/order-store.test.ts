@@ -213,7 +213,7 @@ const ADDED_SINCE_V1 = ['lateSessionId', 'display', 'taxByRate', 'sentVersion', 
  * the required `taxRounding`; `saleId`; fees/shipping, custom lines, netMicros and WooCommerce rounding),
  * and version 0 is version 1 minus its only addition (`sessionId`; TallyUI #123).
  * Version 7 is 3.2.1's schema: remove v8's additions, including nested fields and command version 5.
- * All three versions predate v28's `toCheckSessionId`, v35's `captureChangedAt` and v37's `noSessionTakenAt`, each a property and an index,
+ * All three versions predate v28's `toCheckSessionId`, v35's `captureChangedAt`, v37's `noSessionTakenAt` and v40's `otherSessionTakenAt`, each a property and an index,
  * v38's `sentWithoutSession` and `soldInSessionIds` on a payment, and v39's `sendAt`.
  */
 function olderSchema(from: Origin): RxJsonSchema<PosOrder> {
@@ -222,10 +222,12 @@ function olderSchema(from: Origin): RxJsonSchema<PosOrder> {
   delete properties.toCheckSessionId;
   delete properties.captureChangedAt;
   delete properties.noSessionTakenAt;
+  delete properties.otherSessionTakenAt;
   delete properties.sendAt;
   const payment = (schema.properties.payments as { items: RxJsonSchema<PosOrder['payments'][number]> }).items;
   for (const key of ['sentWithoutSession', 'soldInSessionIds']) delete (payment.properties as Record<string, unknown>)[key];
-  const indexes = schema.indexes!.filter((index) => index !== 'toCheckSessionId' && index !== 'captureChangedAt' && index !== 'noSessionTakenAt');
+  const indexes = schema.indexes!.filter((index) => index !== 'toCheckSessionId' && index !== 'captureChangedAt' && index !== 'noSessionTakenAt'
+    && index !== 'otherSessionTakenAt');
   delete properties.fees;
   delete properties.shipping;
   const line = schema.properties.lines.items as RxJsonSchema<PosOrder['lines'][number]>;
@@ -261,7 +263,7 @@ const rawOlder = (databaseName: string, from: Origin) => getRxStorageMemory().cr
 
 /**
  * A database written at version `from` holding `orders`, plus `invalid` written beneath RxDB (as
- * an unvalidated production build could have): it fails version 39's validation, so a validating
+ * an unvalidated production build could have): it fails version 40's validation, so a validating
  * open's migration stops with DM4.
  */
 async function seedOlder(from: Origin, name: string, orders: PosOrder[], invalid?: PosOrder) {
@@ -297,17 +299,18 @@ const olderSale = (from: Origin): PosOrder => {
   return { ...order, ...(from === 1 ? { sessionId: 'session-1' } : {}) } as PosOrder;
 };
 /**
- * An older order as the version-39 open leaves it: TallyUI's version-5 and version-6 migrations record
+ * An older order as the version-40 open leaves it: TallyUI's version-5 and version-6 migrations record
  * its `sentVersion` (its content version, 1 for these sales; #300) and the default `taxRounding` (#318).
  * Versions 7 to 39 are identities: older orders keep having no `saleId` (ADR-072), fees, shipping, coupons or cashRoundings.
+ * Version 40 marks an order holding another session's payment (`otherSessionTakenAt`); no payment here names a session, so none is marked.
  */
 const migrated = (order: PosOrder): PosOrder =>
   ({ ...order, sentVersion: 1, taxRounding: { granularity: 'per_order', mode: 'half_away_from_zero' } });
-// Valid at the older version when it was written, but not at version 39 (an unknown syncStatus).
+// Valid at the older version when it was written, but not at version 40 (an unknown syncStatus).
 const invalidSale = (from: Origin = 0) => ({ ...olderSale(from), syncStatus: 'queued' }) as unknown as PosOrder;
 const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
 
-describe.each([0, 1] as const)('pos_orders schema v%i to v39', (from) => {
+describe.each([0, 1] as const)('pos_orders schema v%i to v40', (from) => {
   it(`reopens a version-${from} order store through openOrderStore: the pending order is there, as TallyUI migrates it`, async () => {
     const url = `https://v${from}-store.test`;
     const name = orderDatabaseName(url);
@@ -317,10 +320,10 @@ describe.each([0, 1] as const)('pos_orders schema v%i to v39', (from) => {
     expect(await olderDocuments(from, name, [pending.id])).toEqual([original]);
     const store = await openOrderStore(url);
     try {
-      expect(store.orders.schema.version).toBe(39);
+      expect(store.orders.schema.version).toBe(40);
       const found = (await store.orders.findOne(pending.id).exec())?.toJSON();
       // Byte for byte the order that was stored plus what versions 5 and 6 record, and no other field added.
-      // Versions 7 to 39 are identities, so `saleId`, fees, shipping and coupons stay absent.
+      // Versions 7 to 39 are identities, and 40 marks nothing here, so `saleId`, fees, shipping and coupons stay absent.
       expect(found).toStrictEqual(migrated(original));
       for (const added of ADDED_SINCE_V1.filter((key) => !(key in migrated(original)))) expect(found).not.toHaveProperty(added);
       // The outbox's own query still finds it.
@@ -355,14 +358,14 @@ describe.each([0, 1] as const)('pos_orders schema v%i to v39', (from) => {
     await writeRawOlder(from, name, fixed);
     const store = await openOrderStore(url);
     try {
-      expect(store.orders.schema.version).toBe(39);
+      expect(store.orders.schema.version).toBe(40);
       expect((await store.orders.find().exec()).map((doc) => doc.toJSON()).sort(byId)).toEqual([pending, fixed].map(migrated).sort(byId));
     } finally { await store.close(); }
     expect(await olderDocuments(from, name, [pending.id, invalid.id])).toEqual([]);
   });
 });
 
-it('reopens a version-7 order store (TallyUI 3.2.x) through openOrderStore: the pending order and its payments are there at version 39', async () => {
+it('reopens a version-7 order store (TallyUI 3.2.x) through openOrderStore: the pending order and its payments are there at version 40', async () => {
   const url = 'https://v7-split-store.test';
   const name = orderDatabaseName(url);
   const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
@@ -375,7 +378,7 @@ it('reopens a version-7 order store (TallyUI 3.2.x) through openOrderStore: the 
   expect(await olderDocuments(7, name, [pending.id])).toStrictEqual([original]);
   const store = await openOrderStore(url);
   try {
-    expect(store.orders.schema.version).toBe(39);
+    expect(store.orders.schema.version).toBe(40);
     const found = (await store.orders.findOne(pending.id).exec())?.toJSON();
     expect(found).toStrictEqual(original);
     expect(found?.payments).toHaveLength(2);
@@ -489,7 +492,7 @@ it('a parked draft written at 3.2.x resumes at 3.3.0', async () => {
   } finally { await db.close(); }
   const store = await openOrderStore(url);
   try {
-    expect(store.orders.schema.version).toBe(39);
+    expect(store.orders.schema.version).toBe(40);
     const drafts = draftsCollection(store.orders)!;
     expect(drafts.schema.version).toBe(0);
     const found = (await drafts.findOne(saved.id).exec(true)).toJSON();
@@ -644,13 +647,13 @@ describe('carryOverOrders', () => {
     await to.remove();
   });
 
-  it.each([0, 1] as const)('carries over a pending order from a version-%i legacy source through the version-39 open', async (from) => {
+  it.each([0, 1] as const)('carries over a pending order from a version-%i legacy source through the version-40 open', async (from) => {
     const fromName = `legacy-carry-v${from}`;
     const pending = olderSale(from);
     const original = structuredClone(pending);
     await seedOlder(from, fromName, [pending]);
     const to = await memoryOrdersDb(`target-carry-v${from}`, true);
-    expect(to.pos_orders.schema.version).toBe(39);
+    expect(to.pos_orders.schema.version).toBe(40);
     await carryOverOrders({ fromStorage: memoryStorage(), fromName, to, legacyExists });
     expect((await to.pos_orders.find().exec()).map((doc) => doc.toJSON())).toStrictEqual([migrated(original)]);
     expect((await to.getLocal('legacy-orders-migrated'))?.toJSON().data).toMatchObject({ count: 1 });
@@ -692,9 +695,9 @@ describe('carryOverOrders', () => {
     }
   });
 
-  // The legacy store is read, never migrated in place, so no DM4: the new store refuses the order v39 rejects, and the
+  // The legacy store is read, never migrated in place, so no DM4: the new store refuses the order v40 rejects, and the
   // read-back keeps the marker absent on failure (M3), so the next open retries the copy.
-  it.each([0, 1] as const)('an order v39 refuses keeps the version-%i legacy source and writes no marker; after a fix, the next carry-over copies the rest once', async (from) => {
+  it.each([0, 1] as const)('an order v40 refuses keeps the version-%i legacy source and writes no marker; after a fix, the next carry-over copies the rest once', async (from) => {
     const fromName = `legacy-carry-dm4-v${from}`;
     const pending = olderSale(from);
     const invalid = invalidSale(from);
