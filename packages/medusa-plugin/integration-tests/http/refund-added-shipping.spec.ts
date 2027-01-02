@@ -859,6 +859,37 @@ medusaIntegrationTestRunner({
         await payInAdmin(sale.orderId, 7)
         await ask(sale, 1, 0, 1400, { totalMinor: 1400 })
       })
+
+      it('Q92: the price of C, added after the sale, was changed, and the till refunds the next A for 5.43', async () => {
+        await tax(7)
+        await container.resolve(Modules.INVENTORY).adjustInventory(data.inventoryC, data.berlinId, 5)
+        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await backB(sale)
+        await ask(sale, 1, 0, 544, { totalMinor: 544 })
+        await admin('order-edits', { order_id: sale.orderId })
+        await admin(`order-edits/${sale.orderId}/items`, { items: [{ variant_id: data.variantC, quantity: 1, unit_price: 5 }] })
+        await admin(`order-edits/${sale.orderId}/confirm`)
+        const { items } = await read(sale.orderId)
+        await price(sale, 5.08, 1, items.find((item: Row) => item.variant_id === data.variantC).id)
+        expect(await owes(sale)).toBeCloseTo(0.0068, 6)
+        await ask(sale, 1, 0, 543, { totalMinor: 543 })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 10.87 })
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
+        expect(await creditLines(sale)).toBe(0)
+      })
+
+      it('Q93: A was raised and lowered to the old price, one A came back in between, and the till refunds the next A for 3.81', async () => {
+        const sale = await sell(0, 0, 320, 3, 0, 0, 0, true)
+        await price(sale, 3.23)
+        await returnInAdmin(sale, false)
+        await price(sale, 3.20)
+        await ask(sale, 1, 0, 381, { totalMinor: 381 })
+        await edit(sale, 4)
+        expect(await owes(sale)).toBeCloseTo(0.006, 6)
+        await ask(sale, 1, 0, 381, { totalMinor: 381 })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 7.62 })
+        expect(Math.abs(await owes(sale))).toBeLessThan(0.01)
+      })
     })
 
     it('Q55: after refunding an extra yen, the till waits for added shipping to be paid before refunding the last unit', async () => {

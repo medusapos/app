@@ -209,11 +209,46 @@ describe('#2336 the till compares the goods at their exact prices when a price w
     ['the last version of A is missing', goods, raised, null, s => { s.versions = s.versions.filter(row => row.id !== 'A' || row.version !== 4) }],
     ['one version of A is there twice and another is missing', goods, raised, null, s => { s.versions = s.versions.flatMap(row => row.id !== 'A' || row.version < 2 || row.version > 3 ? [row] : row.version === 2 ? [row, row] : []) }],
     ['A has a unit back that no version tells of', goods, tripled, null, s => { s.lines[0].returnedQuantity = 2 }],
-    ['the price of a product added after the sale was changed', goods, [backB, tillA, { id: 'C', price: 500, quantity: 1 }, { id: 'C', price: 508 }], null],
+    ['the price of a product added after the sale was changed', goods, [backB, tillA, { id: 'C', price: 500, quantity: 1 }, { id: 'C', price: 508 }], '0'],
+    ['the till refunded one of two products added after the sale before their price was changed', { A: [3, 508], B: [1, 1008] },
+      [backB, { id: 'C', price: 500, quantity: 2 }, { id: 'C', till: 1 }, { id: 'C', price: 508 }], '0'],
+    ['A was raised and lowered to the old price, and a return of A was cancelled', goods,
+      [backB, tillA, { id: 'A', price: 762 }, { id: 'A', price: 508 }, { id: 'A', back: 1 }, { id: 'A', back: -1 }, { id: 'A', quantity: 4 }], '0'],
+    ['the till refunded one A before the raise and one after it', goods, [backB, tillA, { id: 'A', price: 762 }, tillA], '0'],
+    ['A was raised and refunded in the same version', { A: [3, 508], B: [1, 762] }, [backB, { ...tillA, price: 762 }], '0'],
+    ['the sale had a fee', goods, raised, '0', s => {
+      s.items.push({ id: 'fee', fee: '0.1', discount: false, requested: 0 })
+      s.payments[0].amount = s.payments[0].captures[0] = '21.84'
+    }],
+    ['B is worth one and a half cents more than the raise', goods, raised, null, worthB('5.4506', '21.76')],
+    ['B is worth just less than one and a half cents more than the raise', goods, raised, '-1.49', worthB('5.4505', '21.76')],
+    ['the first version of A is missing', goods, raised, null, s => { s.versions = s.versions.filter(row => row.id !== 'A' || row.version !== 1) }],
     ['the sale was paid more than half a cent short', goods, raised, null, worthB('5.4356', '21.735')],
   ])('when %s', (_name, sold, steps, figure, change = () => {}) => {
     const order = story(sold, steps)
     change(order)
     expect(roundingOnly(order)?.toString() ?? null).toBe(figure)
+  })
+
+  // Without the two price changes: four A less the two that came back, plus the one the till refunded, less the three sold.
+  it.each([['with', [{ id: 'A', price: 336 }], [{ id: 'A', price: 333 }]], ['without', [], []]])(
+    'counts nothing open when one A came back in Admin and one at the till, %s a raise of A in between that was taken back', (_name, raise, lower) => {
+      const order = story({ A: [3, 333] }, [...raise, { id: 'A', back: 1 }, ...lower, tillA, { id: 'A', quantity: 4 }], 2, 119)
+      expect(roundingOnly(order)?.toString()).toBe('0')
+    })
+
+  // One unit left at 10.80 and one the till took back at 12.96, less the two sold for 21.60.
+  it('counts A at the raised price it was refunded at, though its price today is the old one', () => {
+    const order = story({ A: [2, 10] }, [{ id: 'A', price: 12 }, { id: 'A', back: 1 }, tillA, { id: 'A', price: 10 }, { id: 'A', quantity: 3 }], 3, 108)
+    expect(roundingOnly(order)?.toString()).toBe('2.16')
+  })
+
+  // Left: A 10.01, B 19.97 and shipping 0.01. Paid: 50.00 less 10.00 and 10.02.
+  it('a cent paid back beside a unit is not counted, so a debt of one cent can be missed', () => {
+    const order = story({ A: [3, 1000], B: [1, 2000] }, [tillA, { id: 'A', price: 1001 }, { id: 'B', price: 1997 }, tillA], 2, 100)
+    order.refunds[1] = { ...order.refunds[1], total_minor: '1002' }
+    order.payments[0].refunds[1] = '10.02'
+    order.shipping.push({ total: '0.01', first: 6, ofReturn: false })
+    expect(roundingOnly(order)?.toString()).toBe('0')
   })
 })

@@ -38,8 +38,8 @@ type Sale = Rows & {
 
 /** What the till's units were worth when they came back, or null when the order's versions don't say so for certain. `worth` is a unit's gross at a price. */
 function worthBack(rows: Version[], last: number, returned: number, till: BigNumberInput, outside: BigNumberInput, worth: (price: BigNumberInput) => BigNumberInput) {
-  // A product added after the sale has no version 1, so a later change of its price always ends here.
-  if (rows.length !== last || rows.some((row, index) => row.version !== index + 1)) return null
+  // A product added after the sale has its first row later than version 1.
+  if (rows.some((row, index) => row.version !== last - rows.length + 1 + index)) return null
   const rises = rows.slice(1).map((row, index) => ({ price: row.unit_price, units: MathBN.sub(row.back, rows[index].back) })).filter(rise => !MathBN.eq(rise.units, 0))
   if (rises.some(rise => MathBN.lt(rise.units, 0)) || !MathBN.eq(MathBN.sum(...rises.map(rise => rise.units)), returned)) return null
   if (MathBN.eq(outside, 0)) return MathBN.sum(...rises.map(rise => MathBN.mult(rise.units, worth(rise.price))))
@@ -72,7 +72,8 @@ export function roundingOnly(sale: Sale) {
     const unit = MathBN.div(line.grossMajor, line.quantity), changed = rows.some(row => !MathBN.eq(row.unit_price, price))
     if (changed && MathBN.eq(price, 0)) return null
     const worth = (at: BigNumberInput) => changed ? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit
-    const back = changed ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : MathBN.mult(unit, units)
+    const back = (changed ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : null)
+      ?? (!before || MathBN.eq(price, before.unit_price) ? MathBN.mult(unit, units) : null)
     if (back == null) return null
     const sold = MathBN.mult(worth(before?.unit_price ?? price), before?.quantity ?? 0)
     original = MathBN.add(original, sold)
