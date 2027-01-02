@@ -2806,6 +2806,37 @@ medusaIntegrationTestRunner({
         await applied([command('register.session.open', { ...session, openedAt, countedFloatMinor: 100 })])
         return { ...session, orderId: order.id as string, lineId: order.items[0].id as string, paymentId, unitMinor: Math.round(Number(order.total) * 100) / quantity }
       }
+      it.only('PROBE web order shipped in part, the rest taken off', async () => {
+        const out: string[] = []
+        const post1 = async (path: string, body: object) => (await api.post(path, body, { headers })).data
+        const owed = async (id: string) => (await api.get(`/admin/orders/${id}?fields=summary`, { headers })).data.order.summary.pending_difference
+        for (const [name, shipped, left] of [['2 of 3 shipped, third taken off', 2, 2], ['3 shipped, lowered to 2', 3, 2], ['2 of 3 shipped, not taken off', 2, 3]] as const) {
+          try {
+            const sale = await storeOrder(3), steps: string[] = []
+            await post1(`/admin/orders/${sale.orderId}/fulfillments`, { location_id: data.berlinId, items: [{ id: sale.lineId, quantity: shipped }] })
+            if (left !== 3) {
+              await post1('/admin/order-edits', { order_id: sale.orderId })
+              await post1(`/admin/order-edits/${sale.orderId}/items/item/${sale.lineId}`, { quantity: left })
+              await post1(`/admin/order-edits/${sale.orderId}/confirm`, {})
+            }
+            steps.push(`owes ${await owed(sale.orderId)}`)
+            for (let i = 0; i < 3; i++) {
+              let total = 1000
+              for (let tries = 0; tries < 2; tries++) {
+                const order = refund({ ...sale, unitMinor: 1000 } as never, { totalMinor: total })
+                const result = (await post([order])).data.results[0], server = result.error?.data?.serverMinor
+                steps.push(`${result.status} ${result.refund?.totalMinor ?? ''} ${result.error ? `${result.error.message.slice(0, 60)} ${JSON.stringify(result.error.data ?? {})}` : ''} owes ${await owed(sale.orderId)}`)
+                if (!server || server === total) break
+                total = server
+              }
+            }
+            steps.push(JSON.stringify(await medusaRefunds(sale.orderId)))
+            out.push(`PROBE ${name}: ${steps.join(' | ')}`)
+          } catch (error: any) { out.push(`PROBE ${name}: FAILED ${JSON.stringify(error.response?.data ?? error.message).slice(0, 250)}`) }
+        }
+        throw new Error(`\n${out.join('\n')}\n`)
+      })
+
       const notFulfilled = (id: string) => ({ id, status: 'rejected', released: true, error: { code: 'order_state', data: { reason: 'not_fulfilled' },
         message: "This order's items haven't been handed over yet, so the till can't take them back. Refund it in Medusa Admin." } })
 

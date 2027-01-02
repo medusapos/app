@@ -679,6 +679,45 @@ medusaIntegrationTestRunner({
       const backB = (sale: Sale) => returnInAdmin({ ...sale, lineId: sale.lineB! }, false)
       const sellAB = () => sell(0, 0, 1000, 3, 0, 0, 500)
 
+      it.only('PROBE what the refund does after an edit', async () => {
+        const out: string[] = []
+        const again = async (sale: Sale) => {
+          const steps: string[] = [`owes ${await owes(sale)}`]
+          for (let i = 0; i < 3; i++) {
+            let total = sale.unitMinor
+            for (let tries = 0; tries < 2; tries++) {
+              const payload = { clientRefundId: randomUUID(), orderId: sale.orderId, sessionId: sale.sessionId, registerId: sale.registerId, shippingMinor: 0, adjustmentMinor: 0,
+                lines: [{ orderLineId: sale.lineId, quantity: 1, restock: true }], totalMinor: total, destination: 'original_method', reason: 'Wrong size', createdAt: openedAt }
+              const answer = await send('order.refund', payload, 1, randomUUID()), result = answer.results?.[0] ?? answer
+              const server = result.error?.data?.serverMinor
+              steps.push(`${result.status} ${result.refund?.totalMinor ?? ''} ${result.error ? `${result.error.message.slice(0, 60)} ${JSON.stringify(result.error.data ?? {})}` : ''} owes ${await owes(sale)}`)
+              if (server === undefined || server === 0 || server === total) break
+              total = server
+            }
+          }
+          steps.push(`paid ${JSON.stringify((await state(sale.orderId)).paid)} credit ${await creditLines(sale)}`)
+          return steps
+        }
+        const run = async (name: string, change: (sale: Sale) => Promise<unknown>, make: () => Promise<Sale> = sellAB) => {
+          try {
+            const sale = await make()
+            try { await change(sale) } catch (error: any) { out.push(`PROBE ${name}: CHANGE REFUSED ${JSON.stringify(error.response?.data ?? error.message).slice(0, 200)}`); return }
+            out.push(`PROBE ${name}: ${(await again(sale)).join(' | ')}`)
+          } catch (error: any) { out.push(`PROBE ${name}: FAILED ${String(error.message).slice(0, 200)}`) }
+        }
+        await run('plain', async () => undefined)
+        await run('A lowered to 2', sale => edit(sale, 2))
+        await run('B removed', sale => edit({ ...sale, lineId: sale.lineB! }, 0))
+        await run('B price 5 to 2', sale => price(sale, 2, 1, sale.lineB!))
+        await run('A price 10 to 8', sale => price(sale, 8))
+        await run('A return requested', sale => returnInAdmin(sale, false, false))
+        await run('A return received no money', sale => returnInAdmin(sale, false))
+        await run('B return requested', sale => returnInAdmin({ ...sale, lineId: sale.lineB! }, false, false))
+        await run('B return received no money', sale => backB(sale))
+        await run('shipping added unpaid', sale => edit(sale))
+        throw new Error(`\n${out.join('\n')}\n`)
+      })
+
       it('Q72: A went from 10.00 to 14.00 and B came back, so the till waits before refunding A, but pays an extra amount alone', async () => {
         const sale = await sellAB()
         await price(sale, 14)

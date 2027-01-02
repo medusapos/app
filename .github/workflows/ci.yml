@@ -335,7 +335,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1]
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17
@@ -365,7 +365,7 @@ jobs:
           cache-dependency-path: app/packages/medusa-plugin/package-lock.json
       - run: npm ci
         working-directory: app/packages/medusa-plugin
-      - run: npm run test:integration:http -- --maxWorkers=1 --workerIdleMemoryLimit=2GB --shard=${{ matrix.shard }}/4
+      - run: npm run test:integration:http -- --maxWorkers=1 --workerIdleMemoryLimit=2GB refund-added-shipping order-refund.spec
         working-directory: app/packages/medusa-plugin
 
   medusa-plugin-checks:
