@@ -1003,9 +1003,24 @@ describe('ReportsScreen', () => {
     fireEvent.click(await screen.findByTestId('reports-print-summary'));
     const sheet = within(await screen.findByTestId('receipt-dialog'));
     expect(sheet.getByRole('heading').textContent).toBe('Sales summary');
-    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · All registers · Everyone · All orders$/);
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · This till · Everyone · All orders$/);
     expect(sheet.getByTestId('receipt-print-button').textContent).toBe('Print summary');
     expect(document.getElementById('closure-print-frame')).toBeNull();
+  });
+
+  it('the register filter and the summary sheet say This till until a register is chosen, then its name', async () => {
+    mount();
+    const pill = await screen.findByTestId('sales-filter-register');
+    expect(pill.textContent).toBe('This till');
+    fireEvent.click(pill);
+    expect((await screen.findByTestId('sales-filter-register-option-all')).textContent).toBe('This till');
+    expect(document.body.textContent).not.toContain('All registers');
+    fireEvent.click(screen.getByTestId('sales-filter-register-option-register-1'));
+    await waitFor(() => expect(screen.getByTestId('sales-filter-register').textContent).toBe('Register 1'));
+    expect(screen.getByTestId('sales-filter-cashier').textContent).toBe('Everyone');
+    fireEvent.click(screen.getByTestId('reports-print-summary'));
+    const sheet = within(await screen.findByTestId('receipt-dialog'));
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · Register 1 · Everyone · All orders$/);
   });
 
   it('Print summary names the chosen cashier without the email domain on the sheet and printed page', async () => {
@@ -1017,8 +1032,8 @@ describe('ReportsScreen', () => {
     fireEvent.click(screen.getByTestId('sales-filter-cashier-option-ana@store.test'));
     fireEvent.click(screen.getByTestId('reports-print-summary'));
     const sheet = within(await screen.findByTestId('receipt-dialog'));
-    const scope = 'All registers · Ana Smith · All orders';
-    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · All registers · Ana Smith · All orders$/);
+    const scope = 'This till · Ana Smith · All orders';
+    expect(sheet.getByTestId('reports-summary-sheet-scope').textContent).toMatch(/^Today · .+ · This till · Ana Smith · All orders$/);
     fireEvent.click(sheet.getByTestId('receipt-print-button'));
     const frame = document.getElementById('closure-print-frame') as HTMLIFrameElement;
     const print = vi.spyOn(frame.contentWindow!, 'print').mockImplementation(() => {});
@@ -1347,7 +1362,7 @@ describe('ReportsScreen', () => {
     expect(within(sheet).queryByTestId('report-sheet-tick-all')).toBeNull();
     const covers = within(sheet).getByTestId('report-sheet-covers').textContent ?? '';
     expect(covers.startsWith('Today')).toBe(true);
-    expect(covers.endsWith('· All registers')).toBe(true);
+    expect(covers.endsWith('· This till')).toBe(true);
     expect(within(sheet).getAllByTestId('report-sheet-row')).toHaveLength(1);
     fireEvent.click(within(sheet).getByTestId('report-sheet-close'));
     await waitFor(() => expect(screen.queryByTestId('report-sheet')).toBeNull());
