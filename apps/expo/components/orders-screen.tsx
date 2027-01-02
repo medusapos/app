@@ -25,6 +25,7 @@ import { useOlderSales } from '../lib/older-sales';
 import { mergeSales, useOutstandingSales } from '../lib/outstanding-sales';
 import { useSession } from '../lib/session-context';
 import { useAreaState } from '../lib/area-state';
+import { useListPlace } from '../lib/list-place';
 import { defaultStorage, REGISTER_ID_KEY, type Session } from '../lib/session';
 import { loadCashierNames } from '../lib/cashiers';
 import { useTillName } from '../lib/till-name';
@@ -326,6 +327,14 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   }, [fallback, orders, attended, ownSales, store.orders, withStoreBilling]);
   const firstLoad = !fallback && store.loading && !store.loaded;
   const searching = !fallback && store.searching;
+  const loadMore = () => {
+    // More scroll events can arrive before loading renders. Each page supplies a new list.
+    requestedFor.current = store.orders;
+    store.loadMore();
+  };
+  const place = useListPlace(session, 'orders.place', JSON.stringify([search, filters]), { list: store.orders, loadMore,
+    state: fallback || store.refused || store.moreFailed ? 'stop' : firstLoad || searching ? 'wait'
+      : store.loading ? 'loading' : store.hasMore ? 'more' : 'end' });
   const narrowed = search.trim() !== '' || Object.values(filters).some((value) => value !== undefined);
   const hasMatchingAttention = narrowed ? filterOrders(attention, search, filters, 'device').length > 0 : attention.length > 0;
   // v2's Orders has no title bar on a wide window; a phone keeps the header for the drawer's Menu.
@@ -458,16 +467,15 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
         options={options} timezone="device" testID="orders-filter-bar" />
     </View>
     <ScrollView testID="orders-scroll" className="flex-1" contentContainerClassName="grow gap-3 p-4"
-      scrollEventThrottle={16}
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+      scrollEventThrottle={16} {...place}
+      onScroll={(event) => {
+        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
         const previousY = lastScrollY.current;
         lastScrollY.current = contentOffset.y;
-        if (contentOffset.y <= previousY || fallback || store.moreFailed || !store.hasMore || store.loading) return;
+        if (place.onScroll(event) || contentOffset.y <= previousY || fallback || store.moreFailed || !store.hasMore || store.loading) return;
         const remaining = contentSize.height - contentOffset.y - layoutMeasurement.height;
         if (remaining > layoutMeasurement.height * 0.1 || requestedFor.current === store.orders) return;
-        // More scroll events can arrive before loading renders. Each page supplies a new list.
-        requestedFor.current = store.orders;
-        store.loadMore();
+        loadMore();
       }}>
       <RefundChecksBlock checks={refundChecks} busyPaymentId={busyPaymentId} failedPaymentId={failedPaymentId} onOpen={onOpenCheck} formatDate={formatOrderDate} />
       {attention.length > 0 ? <>

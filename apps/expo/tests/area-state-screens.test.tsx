@@ -9,6 +9,7 @@ import Coupons from '../components/coupons-screen';
 import Products from '../components/products-screen';
 import { publishCatalogue, withdrawCatalogue } from '../lib/catalogue-snapshot';
 import type { Session } from '../lib/session';
+import { layOut, scrollDown } from './list-layout';
 import { sessionFixture } from './session-fixture';
 import { setWindowWidth } from './window-width';
 
@@ -33,6 +34,7 @@ vi.mock('../lib/outbox-context', () => ({ useOutboxOrders: () => null, useOutbox
 
 beforeEach(() => {
   setWindowWidth(1024, 768);
+  session.capabilities!.pluginContract = 8;
   vi.useFakeTimers();
   listOrders.mockResolvedValue({ orders: [], hasMore: false });
   searchCustomersPage.mockResolvedValue({ customers: [] });
@@ -150,4 +152,46 @@ it('returns to the Products search, collection, stock status and On sale before 
   expect(get('filter-chip-onSale').getAttribute('aria-pressed')).toBe('true');
   expect(get('products-footer').textContent).toBe('Showing 1 of 2');
   await settle();
+});
+
+const order = { status: 'completed', placedAt: '2026-11-20T09:00:00.000Z', currency: 'EUR', pricesIncludeTax: false, customer: null, lines: [],
+  fees: [], shipping: [], coupons: [], taxLines: [], discountMinor: 0, discountTaxMinor: 0, taxMinor: 0, totalMinor: 1500, payments: [], refunds: [] };
+it.each([['Orders', Orders, 'orders-scroll'], ['Customers', Customers, 'customers-list'], ['Coupons', Coupons, 'coupons-list'],
+] as const)('brings %s back to its place, but not for another search', async (name, Area, list) => {
+  session.capabilities!.pluginContract = 33; // Coupons come in pages.
+  // Three pages of one row; `pages` is what the area asked for.
+  const pages: number[] = [];
+  listOrders.mockImplementation(async (_context, { page }) => { pages.push(page);
+    return { orders: [{ ...order, id: `order_${page}`, reference: String(page) }], hasMore: page < 3, total: 3 }; });
+  searchCustomersPage.mockImplementation(async (_context, _query, { page }) => { pages.push(page);
+    return { customers: [{ id: `cus_${page}`, name: `Ada ${page}` }], total: 3 }; });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (!url.includes('/promotions?all=true')) return new Response('{}', { status: 404 });
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    pages.push(offset + 1);
+    return Response.json({ coupons: [{ id: `promo_${offset}`, code: `CODE${offset}`, label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: null }],
+      limit: 100, truncated: offset < 2, count: 3, offset });
+  }));
+  const first = mount(Area);
+  await settle(250);
+  layOut(list, 400, 5000);
+  scrollDown(list, 1500);
+  first.unmount();
+  pages.length = 0;
+  const back = mount(Area);
+  await settle(250);
+  const scrollTo = layOut(list, 400, 900);
+  await settle(100);
+  expect(pages).toEqual([1, 2]);
+  expect(scrollTo).not.toHaveBeenCalled();
+  layOut(list, 400, 5000);
+  await settle(100);
+  expect(scrollTo.mock.calls).toEqual([[{ y: 1500, animated: false }]]);
+  expect(pages).toEqual([1, 2]);
+  type(`${name.toLowerCase()}-search`, 'a');
+  await settle(250);
+  back.unmount();
+  mount(Area);
+  await settle(250);
+  expect(layOut(list, 400, 5000)).not.toHaveBeenCalled();
 });

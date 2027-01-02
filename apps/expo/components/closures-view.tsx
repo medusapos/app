@@ -11,10 +11,11 @@ import { ClosureTable } from './closure-table';
 import { ClosuresStats } from './closures-stats';
 import { OpenSessionRow } from './closures-open-session';
 import { ClosuresTabs, type ClosuresTab } from './closures-tabs';
-import { EarlierClosures } from './earlier-closures';
+import { EarlierClosures, type EarlierClosuresPaging } from './earlier-closures';
 import { canPrintHtml, printClosure } from './register-close';
 import { StripHeightContext } from './store-refused';
 import { useAreaState } from '../lib/area-state';
+import { useListPlace, type ListPlace } from '../lib/list-place';
 import { withClosureReads } from '../lib/closure-reads';
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useAppliedClosures } from '../lib/use-applied-closures';
@@ -102,6 +103,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   const [tab, setTab] = useAreaState<ClosuresTab>(session, 'closures.tab', 'all');
   const [earlierRows, setEarlierRows] = useState<ClosureHistoryEntry[]>([]);
   const [more, setMore] = useState(false);
+  const [paging, setPaging] = useState<EarlierClosuresPaging | null>(null);
   // A phone keeps the avatar in the stack header; a wide window has no header, so this row carries it.
   const openMenu = useFrameMenu();
   const topInset = useContext(StripHeightContext);
@@ -164,6 +166,11 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       expected: register.expected, salesCount: register.salesCount, registerName: openRegisterName, movements: register.movements, context: ctx,
       openedByName: openerName(openSession.openedBy, session.email, session.name || session.email, cashierNames) }) : undefined} /> : null;
   const showsEarlier = tab !== 'open' && !!chosenRegister;
+  const placeKey = JSON.stringify([tab, chosenRegister, closureFilters]);
+  const place: ListPlace = { list: earlierRows, loadMore: paging?.loadMore, state: localRows === null ? 'wait' : !showsEarlier ? 'end'
+    : !online || paging?.failed ? 'stop' : !paging ? 'wait' : paging.loading ? 'loading' : paging.loadMore ? 'more' : 'end' };
+  const outerPlace = useListPlace(session, 'closures.outer', low ? placeKey : '', low ? place : { state: 'wait' });
+  const innerPlace = useListPlace(session, 'closures.inner', low ? '' : placeKey, low ? { state: 'wait' } : place);
   const nothingOwn = shownRows.length === 0 && !(tab === 'all' && openRow);
   // A closure the store doesn't have is missing from its list, whoever closed it.
   const holdsUnsent = !!appliedIds && selectClosureRows(closures, { ...scope, ...range }, 'device').some((row) => storeIdOf(row) === null);
@@ -258,7 +265,7 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
       localClosures={closures} onOpen={setOpened} hideIds={rows.flatMap(({ id, server_closure_id: synced }) => synced ? [id, synced] : [id])}
       onOpenStore={recount && online ? (id, row, local) => setPanelTarget({ id, closure: local ?? undefined,
         scope: earlierLine(row) }) : undefined}
-      cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore}
+      cashierId={cashierId} onCashiers={setHistoryCashiers} onRows={setEarlierRows} onMore={setMore} onPaging={setPaging}
       onCorrections={mergeCorrections} onFigures={keepFigures} correctionCounts={correctionCounts} corrections={corrections}
       onRecount={recount ? (id, row, closure) => {
         // Use the pressed row: the onRows copy lags a commit behind the rows on screen.
@@ -273,12 +280,12 @@ export function ClosuresView({ session, registers, boundRegisterId, register, ct
   // would also stop touches from scrolling the first (react-native-web sets touch-action: none).
   const web = Platform.OS === 'web';
   return <View testID="closures-view" className="flex-1">
-    <ScrollView testID={low ? 'closures-scroll' : undefined} className="flex-1" scrollEnabled={web || low}
+    <ScrollView testID={low ? 'closures-scroll' : undefined} className="flex-1" scrollEnabled={web || low} scrollEventThrottle={16} {...outerPlace}
       contentContainerStyle={low ? undefined : { flex: 1 }}>
       <View className="px-6" style={{ paddingTop: 24 + topInset }}>
         <View className="w-full max-w-5xl gap-4 self-center">{header}</View>
       </View>
-      <ScrollView testID={low ? undefined : 'closures-scroll'} scrollEnabled={web || !low}
+      <ScrollView testID={low ? undefined : 'closures-scroll'} scrollEnabled={web || !low} scrollEventThrottle={16} {...innerPlace}
         style={low ? { flexGrow: 0, flexShrink: 0 } : { flex: 1 }} contentContainerClassName="px-6 pb-6 pt-4">
         <View className="w-full max-w-5xl gap-4 self-center">
           <ClosuresStats stats={stats} ctx={ctx} online={online} phone={!!openMenu} more={showsEarlier && more} />
