@@ -309,7 +309,7 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
   // The row's Medusa id (the variant's); long, so one line.
   { id: 'id', header: 'ID', flex: 2, sortValue: (row) => row.id, render: (row) => <Text numberOfLines={1}>{row.id}</Text> },
   // A product row: its name, its option lines and the variations toggle; a sub-row: the variant's title, indented.
-  { id: 'name', header: 'Product', flex: 2.5, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
+  { id: 'name', header: 'Product', flex: 2.15, sortValue: (row) => row.kind === 'product' ? row.name : row.label, render: (row) =>
     row.kind === 'product' ? <View>
       <Text className="font-semibold" numberOfLines={1}>{row.name}</Text>
       <ToggleVariations.Consumer>{(toggle) => row.options.map(({ name, values }) =>
@@ -327,17 +327,17 @@ const COLUMNS: ProductTableColumn<ProductAreaItem>[] = [
     render: (row) => <Text numberOfLines={1} testID={`product-type-${row.id}`}>{row.type}</Text> },
   { id: 'sku', header: 'SKU', flex: 1.5, sortValue: (row) => row.sku, render: (row) => <Text>{row.sku}</Text> },
   { id: 'barcode', header: 'Barcode', flex: 2.5, sortValue: (row) => row.barcode, render: (row) => <BarcodeCell row={row} /> },
-  { id: 'stock', header: 'Stock', align: 'center', flex: 1, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
-  { id: 'stockStatus', header: 'Stock Status', align: 'center', flex: 1.5, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
+  { id: 'stock', header: 'Stock', align: 'center', flex: 1.4, sortValue: (row) => row.stockValue, render: (row) => <StockCell row={row} /> },
+  { id: 'stockStatus', header: 'Stock Status', align: 'center', flex: 1.42, sortValue: (row) => STOCK_STATUS_LABELS[row.stockStatus], render: (row) =>
     <StockStatusCell row={row} /> },
-  { id: 'category', header: 'Categories', flex: 1.5, sortValue: (row) => row.categories,
+  { id: 'category', header: 'Categories', flex: 1.42, sortValue: (row) => row.categories,
     render: (row) => <CategoriesCell row={row} /> },
   { id: 'tags', header: 'Tags', flex: 1.5, render: (row) => <TagsCell row={row} /> },
   { id: 'collection', header: 'Collection', flex: 1.5, render: (row) => <CollectionCell row={row} /> },
   { id: 'price', header: 'Price', align: 'right', flex: 1, sortValue: (row) => row.priceValue,
     render: (row) => <PriceCell row={row} /> },
-  // Wider than v2's: at 768 px the input would cut €12.99 to "€12.9".
-  { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2, render: (row) => <RegularPriceCell row={row} /> },
+  // The default columns' shares fit €129.99 and a stock of 1,234 at 768 px, and "Home & Gifts" at 1024 px.
+  { id: 'regularPrice', header: 'Regular Price', align: 'right', flex: 2.2, render: (row) => <RegularPriceCell row={row} /> },
   { id: 'salePrice', header: 'Sale Price', align: 'right', flex: 1, render: (row) => {
     const missing = row.kind === 'variant' && !row.salePrice;
     return <Text className={missing ? 'tabular-nums text-muted-foreground' : 'tabular-nums'}

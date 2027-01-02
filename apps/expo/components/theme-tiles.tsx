@@ -69,7 +69,7 @@ export function ThemeTiles({ choice, onChoose, choices }: {
           <Text testID={`theme-description-${name}`} numberOfLines={2} className="text-center text-xs text-muted-foreground">{THEME_DESCRIPTIONS[name]}</Text>
         </Pressable>;
       })}
-      {Array.from({ length: columns - row.length }, (_, pad) => <View key={`pad-${pad}`} className="min-w-0 flex-1" />)}
+      {Array.from({ length: columns - row.length }, (_, pad) => <View key={`pad-${pad}`} className="min-w-0 flex-1 border-2 border-transparent px-2" />)}
     </View>)}
   </View>;
 }

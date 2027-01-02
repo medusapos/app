@@ -60,7 +60,7 @@ export function EditableStockCount({ row, edit, readOnly, offline }: {
   return <View className="w-full items-center gap-1">
     {plain ? readOnly : KEYPAD_CELLS ? <EntryKeypad kind="count" testID={`product-edit-stockOnHand-${id}`} label={label} places={0}
       text={showText ? text : String(row.stockValue ?? '')} rest={showText ? text : row.stock} busy={cell.phase !== 'open'}
-      className="w-full min-w-0 items-center rounded-md bg-background px-2 text-center"
+      className="w-full min-w-0 items-center rounded-md bg-background px-0 text-center"
       onOpen={() => {
         // A shown error has told the cashier the store's count, so typing over it is meant.
         entry.open(Number(error ? snapshotText : showText ? text : row.stockValue));
@@ -71,7 +71,7 @@ export function EditableStockCount({ row, edit, readOnly, offline }: {
       onClose={discard => { setFocused(false); if (discard) restore(); entry.close(discard); }} />
     : <InputField testID={`product-edit-stockOnHand-${id}`} accessibilityLabel={label}
       inputMode="numeric"
-      className={`w-full min-w-0 rounded-md border border-border bg-background px-2 py-1 text-center tabular-nums text-foreground ${STANDALONE_FIELD}`}
+      className={`w-full min-w-0 rounded-md border border-border bg-background px-0 py-1 text-center tabular-nums text-foreground ${STANDALONE_FIELD}`}
       value={showText ? text : row.stock} onFocus={() => { setFocused(true); edit.open(target, 'stockOnHand'); }}
       ref={input} onKeyPress={({ nativeEvent }) => {
         if (nativeEvent.key !== 'Escape' || cell.phase !== 'open') return;

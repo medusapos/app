@@ -108,9 +108,9 @@ export default function SettingsScreen() {
         {sections.map(({ id, label, detail }) => <Pressable key={id} testID={`settings-nav-${id}`} accessibilityRole="button"
           aria-selected={chosenSection === id}
           accessibilityState={{ selected: chosenSection === id }} onPress={() => setChosenSection(id)}
-          className={`min-h-11 ${detail ? 'flex-row items-center justify-between' : 'justify-center'} rounded-md border px-4 ${chosenSection === id ? 'border-border bg-card shadow-sm' : 'border-transparent'}`}>
+          className={`min-h-11 ${detail ? 'flex-row items-center justify-between gap-2 pl-4 pr-3' : 'justify-center px-4'} rounded-md border ${chosenSection === id ? 'border-border bg-card shadow-sm' : 'border-transparent'}`}>
           <Text className={chosenSection === id ? 'text-sm text-foreground' : 'text-sm text-muted-foreground'}>{label}</Text>
-          {detail ? <Text testID={`settings-nav-${id}-detail`} className="text-sm text-muted-foreground">{detail}</Text> : null}
+          {detail ? <Text testID={`settings-nav-${id}-detail`} className="text-xs text-muted-foreground">{detail}</Text> : null}
         </Pressable>)}
       </View>
     } contentSlot={
