@@ -260,6 +260,8 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
 
   useEffect(() => {
     const current = ++request.current;
+    console.log('EFFECT', JSON.stringify({ debounced, filters, page, appliedCount, attempt }), Object.is((globalThis as any).x1, context), Object.is((globalThis as any).x2, registerContext), Object.is((globalThis as any).x3, filters), Object.is((globalThis as any).x4, readBilling));
+    Object.assign(globalThis, { x1: context, x2: registerContext, x3: filters, x4: readBilling });
     const listOrders = connector.listOrders;
     setMoreFailed(false);
     setLoading(true);

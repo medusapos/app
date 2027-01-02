@@ -161,7 +161,7 @@ it.each([['Orders', Orders, 'orders-scroll'], ['Customers', Customers, 'customer
   session.capabilities!.pluginContract = 33; // Coupons come in pages.
   // Three pages of one row; `pages` is what the area asked for.
   const pages: number[] = [];
-  listOrders.mockImplementation(async (_context, { page }) => { pages.push(page);
+  listOrders.mockImplementation(async (_context, { page, ...rest }) => { pages.push(page); console.log('ASKED', page, JSON.stringify(rest), Date.now() % 1000000);
     return { orders: [{ ...order, id: `order_${page}`, reference: String(page) }], hasMore: page < 3, total: 3 }; });
   searchCustomersPage.mockImplementation(async (_context, _query, { page }) => { pages.push(page);
     return { customers: [{ id: `cus_${page}`, name: `Ada ${page}` }], total: 3 }; });
