@@ -17,6 +17,8 @@ export type CatalogueSnapshot = {
   refreshStock?: (productIds: string[]) => Promise<void>;
   // When the owner's pull last finished and its current state.
   lastSyncedAt?: Date | null; pullState?: SyncState;
+  // Store products outside the till's sales channel, and whether the last check failed.
+  unlisted?: { count: number; stale: boolean };
   // The owner's priced sync context and its connector's product edit, for the area's price edit (row 78).
   syncContext?: SyncContext; productEdit?: ProductEdit;
 };

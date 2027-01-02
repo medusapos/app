@@ -2941,7 +2941,7 @@ export const rows: CaptureRow[] = [
     await expect(page.frameLocator('[data-testid="reports-summary-preview"]').locator('h2')).toHaveText('Sales summary');
   } },
   // AUDIT 17: v2's print-scope.ts names the period with its dates, the register, the cashier and the status.
-  { id: '13.7.1', title: 'Reports: Print summary, this week and a cashier', state: "Print summary pressed with This Week and the signed-in cashier chosen: the scope line reads 'This Week · its dates · All registers · the cashier · All orders'", reach: async (page, size) => {
+  { id: '13.7.1', title: 'Reports: Print summary, this week and a cashier', state: "Print summary pressed with This Week and the signed-in cashier chosen: the scope line reads 'This Week · its dates · This till · the cashier · All orders'", reach: async (page, size) => {
     await sell(page, size, 'E2E-2');
     await openArea(page, 'Reports');
     await page.getByTestId('sales-filter-period').click();
@@ -2949,7 +2949,7 @@ export const rows: CaptureRow[] = [
     await page.getByTestId('sales-filter-cashier').click();
     await page.getByTestId(/^sales-filter-cashier-option-.+@/).first().click();
     await page.getByTestId('reports-print-summary').click();
-    await expect(page.getByTestId('receipt-dialog').getByTestId('reports-summary-sheet-scope')).toHaveText(/^This Week · .+ · All registers · [^@]+ · All orders$/);
+    await expect(page.getByTestId('receipt-dialog').getByTestId('reports-summary-sheet-scope')).toHaveText(/^This Week · .+ · This till · [^@]+ · All orders$/);
   } },
   // AUDIT 17: the category filter is v2's menu chip (reports/bar.tsx), tinted while it narrows the report.
   { id: '13.8', title: 'Reports: Top products by category', state: 'Top products narrowed to Food: the tinted category chip with its x, and its menu open with Food ticked', only: ['tablet', 'phone'], reach: async (page, size) => {
