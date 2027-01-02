@@ -153,6 +153,11 @@ The pin (`8e86d7a`) also brings three more changes:
       - the capabilities check;
       - the store-settings fetch;
       - a token refresh refused with `invalid_credentials`.
+    - The button and the hand-over park a sale with something on it first,
+      under the cashier who leaves (2027-01-02). Nobody is signed out when
+      that is refused or fails; the sheet says why. Automatic sign-outs park
+      nothing: a live copy, kept only while a register
+      is open, stays for the next sign-in.
     - Automatic sign-outs (all but the button) also wait for the receipt
       to clear, so the till never jumps to login over a receipt. They run
       after New sale. The receipt hides the header, so there is no Sign out

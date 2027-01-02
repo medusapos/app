@@ -3468,6 +3468,9 @@ describe('ProductsScreen Sign out while a sale is saving', () => {
       await act(async () => { settle.resolve(); });
       expect(signOutDisabled()).toBeNull();
       expect(screen.queryByText(EARLIER_SALE_SAVING)).toBeNull();
+      // Sign out parks a cart first, and this harness has no drafts to park it in.
+      fireEvent.click(within(screen.getByTestId('cart-footer')).getByRole('button', { name: 'More actions' })); fireEvent.click(screen.getByRole('menuitem', { name: 'Void' }));
+      await act(async () => { fireEvent.click(screen.getByTestId('cart-void-confirm')); });
       fireEvent.click(signOutButton());
       fireEvent.click(screen.getByTestId('switch-confirm-confirm'));
       expect(signedOut()).toBe(true);
