@@ -3,13 +3,14 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { AppState, type AppStateStatus } from 'react-native';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConnectorUnauthorizedError, CustomerServiceError, type StoreOrder, type StoreOrderPage, type SyncContext } from '@tallyui/core';
+import { createOrderBuilder, finalizeOrder } from '@tallyui/pos';
 import { PortalHost } from '@tallyui/primitives';
 import OrdersScreen, { ORDERS_OFFLINE_TEXT } from '../components/orders-screen';
 import { useStoreOrders } from '../lib/store-orders';
 import { setWindowWidth } from './window-width';
 
-const { listOrders, route, session, reportUnauthorized } = vi.hoisted(() => ({
-  listOrders: vi.fn(), route: { pathname: '/orders' }, reportUnauthorized: vi.fn(),
+const { listOrders, route, session, reportUnauthorized, till } = vi.hoisted(() => ({
+  till: { recent: [] as unknown[] }, listOrders: vi.fn(), route: { pathname: '/orders' }, reportUnauthorized: vi.fn(),
   session: { baseUrl: 'https://store.test', email: 'admin@store.test', token: 't' },
 }));
 vi.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-GB' }] }));
@@ -24,7 +25,7 @@ vi.mock('../lib/pos-connector', () => ({
 vi.mock('../lib/session-context', () => ({ useSession: () => ({ session, reportUnauthorized }) }));
 vi.mock('../lib/use-network-online', () => ({ useNetworkOnline: () => true }));
 vi.mock('../lib/outbox-context', () => ({
-  useOutboxContext: () => ({ orders: null, recent: [], state: { pending: 0, sending: false }, stuckCommandIds: [] }),
+  useOutboxContext: () => ({ orders: null, recent: till.recent, state: { pending: 0, sending: false }, stuckCommandIds: [] }),
   useOutboxOrders: () => null,
 }));
 vi.mock('expo-linking', () => ({ openURL: vi.fn() }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   setWindowWidth(1024, 768);
   vi.useFakeTimers();
   route.pathname = '/orders';
+  till.recent = [];
   listOrders.mockReset().mockResolvedValue(page(order('1')));
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ orders: [] }) })));
   vi.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => { appState = handler; return { remove }; });
@@ -407,4 +409,42 @@ it('Orders shows the status its row read answered, in the table and in the sheet
   fireEvent.click(screen.getByRole('button', { name: 'Open order #1' }));
   await advance(0);
   expect(screen.getByTestId('order-detail-shipping').textContent).toContain('Courier · Not fulfilled');
+});
+
+const openAnswer = (pending_difference: number, rest: object = {}) => ({ ok: true, status: 200, json: async () => ({ orders: [{ id: '1', status: 'pending', currency_code: 'eur',
+  summary: { pending_difference }, credit_lines: [], items: [], payment_collections: [{ payments: [{ id: 'p', captured_at: '2026-11-24T09:00:00.000Z' }] }], ...rest }] }) }) as unknown as Response;
+
+it('a later read replaces what is open on an order, a failed one keeps it, and one without it drops it', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce(openAnswer(4.76)).mockResolvedValueOnce(openAnswer(-3))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(openAnswer(0));
+  const { result } = mount();
+  expect(result.current.unsettled.size).toBe(0);
+  for (const [index, owedMinor] of [476, -300, -300, undefined].entries()) {
+    await advance(index === 0 ? 0 : 60_000);
+    expect(result.current.unsettled.get('1')?.owedMinor).toBe(owedMinor);
+  }
+});
+
+it('Orders hands a store order\'s sheet what its row read found open', async () => {
+  vi.mocked(fetch).mockResolvedValue(openAnswer(4.76));
+  render(<><OrdersScreen /><PortalHost /></>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Open order #1' }));
+  await advance(0);
+  expect(screen.getByTestId('store-order-detail-open-owed').textContent).toBe('€4.76 still to pay. Take it in Medusa Admin.');
+});
+
+it('Orders hands this till\'s sale what the row read of its store copy found open', async () => {
+  const builder = createOrderBuilder({ currency: 'EUR', taxContext: { pricesIncludeTax: false, getTaxRatePpm: () => 0 } });
+  builder.addLine({ productId: 'shirt', variantId: 'blue', name: 'Blue shirt', unitPrice: { amount: 1500, currency: 'EUR' } });
+  builder.addPayment({ method: 'cash', amountMinor: 1500 });
+  const sale = { ...finalizeOrder(builder.getSnapshot()), syncStatus: 'applied', serverId: '1' };
+  till.recent = [sale];
+  listOrders.mockResolvedValue(page({ ...order('1'), clientOrderId: sale.id }));
+  vi.mocked(fetch).mockResolvedValue(openAnswer(4.76));
+  render(<><OrdersScreen /><PortalHost /></>);
+  await advance(0);
+  fireEvent.click(screen.getByRole('button', { name: /^Open order / }));
+  await advance(0);
+  expect(screen.getByTestId('order-detail-open-owed').textContent).toBe('€4.76 still to pay. Take it in Medusa Admin.');
 });
