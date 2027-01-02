@@ -21,6 +21,14 @@ describe('quoteRefund', () => {
     expect(priceAt.mock.calls).toEqual([[0], [1000]])
   })
 
+  it('prices again with the figures that stay open and answers them', async () => {
+    const open = { openStoreCreditMinor: 1000, openPaymentMinor: 300 }
+    const priceAt = jest.fn<Promise<RefundPricing>, [number, unknown?]>()
+      .mockResolvedValueOnce({ ...mismatch, data: { expectedMinor: 1000, serverMinor: 1000, ...open } }).mockResolvedValueOnce({ ...ready, open })
+    expect(await quoteRefund(priceAt, 1000)).toEqual({ ok: true, totalMinor: 1000, roundingMinor: 0, ...open, lines: [{ ...line, stockOnly: false }] })
+    expect(priceAt.mock.calls).toEqual([[1000], [1000, open]])
+  })
+
   it('returns a second mismatch without a third pass', async () => {
     const cap = { ...mismatch, message: 'Funding cap', data: { expectedMinor: 1000, serverMinor: 900 } }
     const priceAt = jest.fn<Promise<RefundPricing>, [number]>().mockResolvedValueOnce(mismatch).mockResolvedValueOnce(cap)

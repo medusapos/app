@@ -28,6 +28,10 @@ In this order:
 
 ### Added
 
+- **The till can refund a web order that was partly paid with store credit, once everything left on it comes back** (plugin contract 43). The refund gives back the price of the goods coming back, but never more than what is left on the payment. The store credit stays as it is: the plugin doesn't give any back.
+  - Before the refund, `POST /tally/v1/orders/{id}/refund-quote` says what stays open afterwards: `openStoreCreditMinor` for the store credit and `openPaymentMinor` for the payment. Settle those amounts in Medusa Admin. `order.refund` version 2 has to send both figures back. If they are missing, the store refuses with `order_state` and `data.state: "store_credit_open"`, and the message names the amount. An older till app can't send them, so it shows that message and refunds nothing.
+  - Goods returned in Medusa Admin first count as back, with or without money given for them. A return that is only requested there has to be received or cancelled first.
+  - Known limits: when only some of the items come back, refund them in Medusa Admin. A gift card used as store credit at checkout is treated the same way. Shipping or an extra amount can be refunded only after the goods were received in Medusa Admin, as for every web order.
 - **`GET /tally/v1/info` says what time the store has**, as `storeTime`. The till compares it with the device's clock when a register is opened, so a wrong clock is noticed before the first sale.
 - **`GET /tally/v1/registers/{id}/closures` lists the corrections of each corrected closure**, as `corrections`, in the same shape as `GET /tally/v1/closures/{id}` (plugin contract 41). The recorded figures don't change, and a closure without corrections has no such field.
 - **The "POS cashier" and "POS manager" roles can read the store's orders** (`order:read`), so the till's Orders area lists every order. Both roles only read orders and draft orders; changing them stays refused. See "Upgrading from 0.9.0".

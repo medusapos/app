@@ -3707,6 +3707,216 @@ medusaIntegrationTestRunner({
       })
     })
 
+    describe('web orders part-paid with store credit', () => {
+      type Tax = 'incl' | 'excl'
+      type Units = Partial<Record<'A' | 'B', number>>
+      interface Web { orderId: string; paymentId: string; A: string; B: string; session: { sessionId: string; registerId: string } }
+      const open = { openStoreCreditMinor: 1000, openPaymentMinor: 0 }
+      const admin = async (url: string, body: Row = {}) => {
+        const response = await api.post(`/admin/${url}`, body, { headers })
+        expect(response.status).toBe(200)
+        return response.data as Row
+      }
+
+      /** A storefront order of 2 × A (10.00) and 1 × B (5.00), 19 %, with this much store credit; its payment is captured and its goods handed over. */
+      async function sold(tax: Tax, creditMajor = 10): Promise<Web> {
+        const { createCartCreditLinesWorkflow } = require('@medusajs/medusa/core-flows')
+        for (const [attribute, value] of tax === 'incl' ? [['currency_code', 'eur'], ['region_id', data.regionId]] : []) {
+          const { data: { price_preferences: [found] } } = await api.get(`/admin/price-preferences?attribute=${attribute}&value=${value}`, { headers })
+          await (found ? admin(`price-preferences/${found.id}`, { is_tax_inclusive: true }) : admin('price-preferences', { attribute, value, is_tax_inclusive: true }))
+        }
+        const { api_key: key } = await admin('api-keys', { title: 'Storefront', type: 'publishable' })
+        await admin(`api-keys/${key.id}/sales-channels`, { add: [data.channelId] })
+        const store = { headers: { 'x-publishable-api-key': key.token } }
+        const { data: { cart } } = await api.post('/store/carts', { region_id: data.regionId, email: `web-${randomUUID()}@example.com`,
+          items: [{ variant_id: data.variantA, quantity: 2 }, { variant_id: data.variantB, quantity: 1 }],
+          shipping_address: { first_name: 'Web', last_name: 'Order', address_1: 'Alexanderplatz 3', city: 'Berlin', postal_code: '10178', country_code: 'de' } }, store)
+        await api.post(`/store/carts/${cart.id}/shipping-methods`, { option_id: data.berlinShippingOptionId }, store)
+        if (creditMajor) await createCartCreditLinesWorkflow(container).run({ input: [{ cart_id: cart.id, amount: creditMajor, reference: 'store-credit', reference_id: 'sc_test' }] })
+        const { data: { payment_collection: collection } } = await api.post('/store/payment-collections', { cart_id: cart.id }, store)
+        await api.post(`/store/payment-collections/${collection.id}/payment-sessions`, { provider_id: 'pp_system_default' }, store)
+        const { data: completed } = await api.post(`/store/carts/${cart.id}/complete`, {}, store)
+        expect(completed.type).toBe('order')
+        const { data: [order] } = await container.resolve(ContainerRegistrationKeys.QUERY).graph({ entity: 'order',
+          fields: ['items.id', 'items.variant_id', 'payment_collections.payments.id', 'payment_collections.payments.amount'], filters: { id: completed.order.id } }) as unknown as Rows
+        const [payment] = order.payment_collections[0].payments
+        expect(Number(payment.amount)).toBe((tax === 'incl' ? 25 : 29.75) - creditMajor)
+        await admin(`payments/${payment.id}/capture`)
+        const lineOf = (variantId: string) => order.items.find((item: Row) => item.variant_id === variantId).id as string
+        const web = { orderId: order.id as string, paymentId: payment.id as string, A: lineOf(data.variantA), B: lineOf(data.variantB),
+          session: { sessionId: randomUUID(), registerId: randomUUID() } }
+        await admin(`orders/${web.orderId}/fulfillments`, { location_id: data.berlinId, items: [{ id: web.A, quantity: 2 }, { id: web.B, quantity: 1 }] })
+        await applied([command('register.session.open', { ...web.session, openedAt, countedFloatMinor: 100 })])
+        return web
+      }
+      const itemsOf = (web: Web, units: Units) => (Object.entries(units) as ['A' | 'B', number][]).map(([name, quantity]) => ({ id: web[name], quantity }))
+      async function requestInAdmin(web: Web, units: Units) {
+        const { return: { id } } = await admin('returns', { order_id: web.orderId, location_id: data.berlinId })
+        await admin(`returns/${id}/request-items`, { items: itemsOf(web, units) })
+        await admin(`returns/${id}/request`)
+        return id as string
+      }
+      async function returnInAdmin(web: Web, units: Units) {
+        const id = await requestInAdmin(web, units)
+        await admin(`returns/${id}/receive`)
+        await admin(`returns/${id}/receive-items`, { items: itemsOf(web, units) })
+        await admin(`returns/${id}/receive/confirm`)
+        return id
+      }
+      function back(web: Web, units: Units, totalMinor: number, fields: Record<string, unknown> = open) {
+        const { type, payload } = refund({ orderId: web.orderId, lineId: web.A, ...web.session } as never, {
+          lines: itemsOf(web, units).map(({ id, quantity }) => ({ orderLineId: id, quantity, restock: true })), totalMinor, ...fields })
+        return command(type, payload, 2)
+      }
+      const rejected = (id: string, error: Row) => ({ id, status: 'rejected', released: true, error: { message: expect.any(String), ...error } })
+      const money = async (web: Web) => (await medusaRefunds(web.orderId)).map(entry => entry.amount)
+      /** Amounts of the order's credit lines as the order stands now. */
+      const creditLines = async (web: Web) => (await knexOf()('order_credit_line as c').join('order as o', { 'o.id': 'c.order_id', 'o.version': 'c.version' })
+        .where('c.order_id', web.orderId).whereNull('c.deleted_at').select('c.amount')).map(row => Number(row.amount))
+      async function untouched(web: Web, refunds: number[] = []) {
+        expect(await money(web)).toEqual(refunds)
+        expect(await knexOf()('tally_refund').where({ order_id: web.orderId })).toEqual([])
+        expect(await creditLines(web)).toEqual([10])
+      }
+      /** Asks for the quote without knowing any figure, sends exactly what it answers, and checks the money moved. */
+      async function refundsExactly(web: Web, units: Units, totalMinor: number, earlier: number[] = []) {
+        const asked = back(web, units, 0, { openStoreCreditMinor: 0, openPaymentMinor: 0 })
+        const { data: quoted } = await quote(asked.payload)
+        expect(quoted).toMatchObject({ ok: true, totalMinor, ...open })
+        expect(quoted.lines.reduce((sum: number, line: Row) => sum + line.netMinor + line.taxMinor, 0)).toBe(totalMinor)
+        const item = back(web, units, totalMinor)
+        const [result] = await applied([item])
+        expect(result.refund).toMatchObject({ totalMinor, byMethod: {}, ownPaymentMinor: totalMinor })
+        expect((await money(web)).sort((a, b) => a - b)).toEqual([...earlier, totalMinor / 100].sort((a, b) => a - b))
+        expect(await creditLines(web)).toEqual([10])
+        return { item, result }
+      }
+
+      it.each([['incl', 1500], ['excl', 1975]] as const)('rows 1, 2 and I: everything back (%s tax) pays exactly the card money left, once', async (tax, totalMinor) => {
+        const web = await sold(tax), stock = await stockA()
+        const { item, result } = await refundsExactly(web, { A: 2, B: 1 }, totalMinor)
+        const payment = await knexOf()('payment').where({ id: web.paymentId }).first('amount')
+        expect(await money(web)).toEqual([Number(payment.amount)])
+        expect(await stockA()).toBe(stock + 2)
+        expect((await post([item])).data.results).toEqual([{ ...result, status: 'duplicate' }])
+        expect(await money(web)).toEqual([totalMinor / 100])
+      })
+
+      it('rows 1b and F1 to F3: a cent too much, and the open figures missing or wrong, pay nothing', async () => {
+        const web = await sold('incl'), all = { A: 2, B: 1 }
+        const over = back(web, all, 1501)
+        expect((await post([over])).data.results).toEqual([rejected(over.id, { code: 'amount_mismatch', data: { expectedMinor: 1501, serverMinor: 1500, ...open } })])
+
+        const message = "After this refund 10.00 stays open as store credit. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again."
+        const error = { code: 'order_state', message, data: { state: 'store_credit_open', ...open } }
+        const old = { ...back(web, all, 1500, {}), version: 1 }, one = back(web, all, 1500, { openStoreCreditMinor: 1000 })
+        expect((await post([old, one])).data.results).toEqual([rejected(old.id, error), rejected(one.id, error)])
+        expect((await quote(old.payload)).data).toMatchObject({ ok: false, ...error })
+
+        const wrong = back(web, all, 1500, { openStoreCreditMinor: 999, openPaymentMinor: 0 })
+        expect((await post([wrong])).data.results).toEqual([rejected(wrong.id, { code: 'amount_mismatch', data: { expectedMinor: 1500, serverMinor: 1500, ...open } })])
+        expect((await quote(wrong.payload)).data).toMatchObject({ ok: true, totalMinor: 1500, ...open })
+        await untouched(web)
+        expect(await returns(web.orderId)).toEqual([])
+        await applied([back(web, all, 1500)])
+        expect(await money(web)).toEqual([15])
+      })
+
+      it.each([['incl', 1500], ['excl', 1975]] as const)('row 5: B received in Medusa Admin without money, then 2 × A (%s tax)', async (tax, totalMinor) => {
+        const web = await sold(tax)
+        await returnInAdmin(web, { B: 1 })
+        await refundsExactly(web, { A: 2 }, totalMinor)
+      })
+
+      it.each([['incl', 5, 1000], ['excl', 5.95, 1380]] as const)('row 6: B received and refunded in Medusa Admin, then 2 × A (%s tax)', async (tax, paid, totalMinor) => {
+        const web = await sold(tax)
+        await returnInAdmin(web, { B: 1 })
+        await admin(`payments/${web.paymentId}/refund`, { amount: paid })
+        await refundsExactly(web, { A: 2 }, totalMinor, [paid])
+      })
+
+      it.each([['unpaid', 0, 785], ['refunded', 5.95, 190]] as const)('row 7: B received in Medusa Admin and %s, one A refunded at the till, then the last A', async (_state, paid, totalMinor) => {
+        const web = await sold('excl')
+        await returnInAdmin(web, { B: 1 })
+        if (paid) await admin(`payments/${web.paymentId}/refund`, { amount: paid })
+        // The till refuses a part refund of such an order, so the earlier one is priced here.
+        const pricing = require(`${built}/workflows/tally-order-refund/price`) as typeof import('../../src/workflows/tally-order-refund/price')
+        jest.spyOn(pricing, 'priceRefund').mockReturnValueOnce({ ok: true, totalMinor: 1190,
+          lines: [{ orderLineId: web.A, quantity: 1, restock: true, netMinor: 1000, taxMinor: 190 }] })
+        await applied([back(web, { A: 1 }, 1190)])
+        await refundsExactly(web, { A: 1 }, totalMinor, [...(paid ? [paid] : []), 11.9])
+      })
+
+      it('row 8: only some of the items are refused, and B returned in Medusa Admin does not stand for an A', async () => {
+        const web = await sold('incl')
+        const error = { code: 'order_state', data: { state: 'store_credit' },
+          message: 'This order was partly paid with store credit. The till can refund it once everything left on it comes back. Refund part of it in Medusa Admin.' }
+        for (const units of [{ A: 2 }, { B: 1 }, { A: 1, B: 1 }]) {
+          const some = back(web, units, 1000)
+          expect((await quote(some.payload)).data).toMatchObject({ ok: false, ...error })
+          expect((await post([some])).data.results).toEqual([rejected(some.id, error)])
+        }
+        await returnInAdmin(web, { B: 1 })
+        const one = back(web, { A: 1 }, 1000)
+        expect((await post([one])).data.results).toEqual([rejected(one.id, error)])
+        await untouched(web)
+      })
+
+      it('row 21: a return only requested in Medusa Admin is refused until it is received', async () => {
+        const web = await sold('incl')
+        const id = await requestInAdmin(web, { B: 1 })
+        const item = back(web, { A: 2 }, 1500)
+        expect((await post([item])).data.results).toEqual([rejected(item.id, { code: 'order_state', data: { reason: 'return_requested' } })])
+        await untouched(web)
+        await admin(`returns/${id}/cancel`)
+        await refundsExactly(web, { A: 2, B: 1 }, 1500)
+      })
+
+      it('row 25: everything back in Medusa Admin: an amount without items pays the card money left, with both figures right', async () => {
+        const web = await sold('incl')
+        await returnInAdmin(web, { A: 2, B: 1 })
+        const without = back(web, {}, 1500, { adjustmentMinor: 1500 })
+        expect((await post([without])).data.results).toEqual([rejected(without.id, { code: 'order_state', data: { state: 'store_credit_open', ...open } })])
+        await untouched(web)
+        const item = back(web, {}, 1500, { adjustmentMinor: 1500, ...open })
+        expect((await quote(item.payload)).data).toMatchObject({ ok: true, totalMinor: 1500, ...open, lines: [] })
+        await applied([item])
+        expect(await money(web)).toEqual([15])
+        expect(await creditLines(web)).toEqual([10])
+      })
+
+      it('an order without store credit answers no open figure, and refuses one above 0', async () => {
+        const web = await sold('incl', 0)
+        const { data: quoted } = await quote(back(web, { A: 1 }, 1000, {}).payload)
+        expect(quoted).toMatchObject({ ok: true, totalMinor: 1000 })
+        expect(Object.keys(quoted).filter(key => key.startsWith('open'))).toEqual([])
+        const named = back(web, { A: 1 }, 1000)
+        expect((await post([named])).data.results).toEqual([rejected(named.id, { code: 'order_state', data: { state: 'no_store_credit' } })])
+        expect(await money(web)).toEqual([])
+        await applied([back(web, { A: 1 }, 1000, {})])
+        expect(await money(web)).toEqual([10])
+      })
+
+      it('a stopped refund whose goods came back in Medusa Admin names what is owed without the open store credit, and resume pays it', async () => {
+        const web = await sold('incl')
+        const workflow = require(`${built}/workflows/tally-order-refund/workflow`) as typeof import('../../src/workflows/tally-order-refund/workflow')
+        jest.spyOn(workflow, 'findOwnOpenReturn').mockRejectedValueOnce(new Error('lookup probe'))
+        const item = back(web, { A: 2, B: 1 }, 1500)
+        expect((await post([item])).data).toEqual(parkedRefund(item.id, 'admin_check'))
+        const id = await returnInAdmin(web, { A: 2, B: 1 })
+        await resolve(item.id, 'resume')
+        expect(await commandRow(item.id)).toMatchObject({ status: 'needs_admin', needs_admin_reason: { reason: 'goods_returned' } })
+        const log = jest.spyOn(container.resolve(ContainerRegistrationKeys.LOGGER), 'info')
+        await resolve(item.id, 'return', id, 'same')
+        expect(log.mock.calls.flat().join('\n')).toContain('Medusa shows 15.00 owed on this order, without the 10.00 that stays open as store credit. Resume pays 15.00.')
+        expect(await money(web)).toEqual([])
+        await resolve(item.id, 'resume')
+        expect(await commandRow(item.id)).toMatchObject({ status: 'applied' })
+        expect(await money(web)).toEqual([15])
+        expect(await creditLines(web)).toEqual([10])
+      })
+    })
+
     it('I8: a closure after a cash refund counts it: periodRefundsTotalMinor and expected cash', async () => {
       const till = await tillSale(true)
       expect((await post([refund(till)])).data.results[0]).toMatchObject({ status: 'applied', refund: { byMethod: { cash: 1000 } } })

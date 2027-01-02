@@ -13,6 +13,18 @@ describe('order.refund payload shape', () => {
     expect(refundPayloadErrors({ ...bare, lines: [], destination: 'cash', adjustmentMinor: -5 }, 1)).toEqual([])
   })
 
+  describe.each(['openStoreCreditMinor', 'openPaymentMinor'])('%s', field => {
+    it('is unknown at version 1', () => {
+      expect(refundPayloadErrors({ ...valid, [field]: 0 }, 1)).toEqual([`${field}: unknown field for order.refund version 1`])
+    })
+    it.each([0, 1000])('is accepted as %p at version 2', value => {
+      expect(refundPayloadErrors({ ...valid, [field]: value }, 2)).toEqual([])
+    })
+    it.each([-1, 1.5, '2', null, 2 ** 53])('is refused as %p at version 2', value => {
+      expect(refundPayloadErrors({ ...valid, [field]: value }, 2)).toEqual([`${field}: expected a safe integer >= 0`])
+    })
+  })
+
   it('refuses cashRoundingMinor as unknown at version 1', () => {
     expect(refundPayloadErrors({ ...valid, cashRoundingMinor: 2 }, 1)).toEqual(['cashRoundingMinor: unknown field for order.refund version 1'])
   })
