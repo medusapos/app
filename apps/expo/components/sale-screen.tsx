@@ -7,7 +7,7 @@ import { getCalendars } from 'expo-localization';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, Button, Cart,
   Catalogue, ConfirmDialog, CustomerDropdown, IconButton, orderReference, PaidBackToast, Receipt, ResizableSplit, SyncStatus, syncStatusQuiet, Tender, Text as UiText, useTender, XIcon,
-  DEFAULT_PRODUCT_FILTERS, posProductColumns, type ProductFilters,
+  DEFAULT_PRODUCT_FILTERS, I18nProvider, posProductColumns, type ProductFilters,
 } from '@tallyui/components';
 import { ConnectorProvider, ConnectorUnauthorizedError, currencySymbol, formatMoney, resolvePrice } from '@tallyui/core';
 import { medusaTaxClassLabels } from '@tallyui/connector-medusa';
@@ -106,7 +106,7 @@ import { isStoredOpensDrawer, offersReceiptPickers, printReceiptToNetwork, useCa
 import { FILTER_BAR_IDS, useProductSettings, type FilterBarId } from '../lib/product-settings';
 import { useFilterBarOrder } from '../lib/filter-bar-order';
 import { useProductCollections } from '../lib/product-collections';
-import { productCollectionIds } from '../lib/products-area';
+import { emptyChannelCount, productCollectionIds, PRODUCTS_NOT_IN_CHANNEL, PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION } from '../lib/products-area';
 import { isOnSale, loadSaleFilters, loadSaleInStock, saleTerms, saveSaleFilters, saveSaleInStock, type SaleFilters } from '../lib/sale-filters';
 import { dropDeadPicks, filterLabels, knownPicks, matchingProducts, sameSort, useSavedFilterButtons, type SavedFilters } from '../lib/saved-filter-buttons';
 import { nativePrintHtml } from '../lib/native-print';
@@ -586,9 +586,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEffect(() => {
     publishCatalogue({ owner: 'sale', baseUrl: session.baseUrl, products: sorted, traits, currency: pricing.currency, pricing, taxClasses,
       status: catalogueState, error: error ?? undefined, sync: syncNow, clearAndRefresh: clearCatalogue, refreshStock, syncing: catalogueSyncing,
-      lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit });
+      lastSyncedAt, pullState: pullState, syncContext, productEdit: connector.productEdit, unlisted });
   }, [session.baseUrl, sorted, traits, pricing, taxClasses, catalogueState, error, syncNow, clearCatalogue, refreshStock, catalogueSyncing, syncContext,
-    lastSyncedAt, pullState, connector.productEdit]);
+    lastSyncedAt, pullState, connector.productEdit, unlisted?.count, unlisted?.stale]);
   useEffect(() => () => withdrawCatalogue('sale'), []);
   const scanToast = useScanToast();
   const clearScanToast = scanToast.clear;
@@ -759,13 +759,20 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   useEscapeBack(pathname === '/' && sale.stage.kind === 'tender', tenderBack);
   const phoneSearch = phone && catalogueQuery.trim() !== '';
   const sellableCount = phoneSearch ? matchingCount : sorted.length;
+  const outsideChannel = emptyChannelCount({ products: sorted, pullState, error: error ?? undefined, unlisted });
+  // Both cases name both strings: TallyUI merges changed resources, so a key left out would keep its last text.
+  const catalogueResources = useMemo(() => ({ en: {
+    'pos_products.catalogue_empty': outsideChannel ? PRODUCTS_NOT_IN_CHANNEL : 'No products yet.',
+    'pos_products.catalogue_empty_description': outsideChannel ? PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION(outsideChannel)
+      : 'Products you add to the store will appear here.',
+  } }), [outsideChannel]);
   // Neither line names the store: the header already does, and v2's footer shows only the count and sync state.
-  // The phone line also drops the unlisted count.
+  // The phone line also drops the unlisted count, unless that is why the catalogue is empty.
   const productCount = `${sellableCount.toLocaleString()} ${sellableCount === 1 ? 'product' : 'products'}`;
   const storeName = settings.storeName.trim() ? settings.storeName : connector.name;
   const statusText = phoneSearch && pullState === 'synced' && !error ? productCount
     : `${statusLabel(pullState, !!error)} · ${productCount}`
-      + (!phone && unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '');
+      + ((!phone || outsideChannel) && unlisted?.count ? ` · ${unlisted.count.toLocaleString()} not sold in this channel${unlisted.stale ? ' (last check failed)' : ''}` : '');
   // Web has no 12/24-hour API and reports none; keep the locale default in that case.
   const clock = getCalendars()[0]?.uses24hourClock;
   const hour12 = clock == null ? undefined : !clock;
@@ -971,6 +978,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
+    <I18nProvider locale="en" resources={catalogueResources}>
     <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       pullError={error} noResults={noResults}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}
@@ -1015,6 +1023,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         readiness: !online ? 'Offline — only products already on this device will scan.'
           : catalogueState === 'loading' ? 'Sync is still starting — some products may not be found yet.' : undefined,
         scanCount: camera.scanCount, height: cameraHeight.height, onHeightChange: cameraHeight.save }} />
+    </I18nProvider>
     </SavedFilterArea>
     {/* v2 shows no sales line (pos-1 / j12-1): hide only “Sales are up to date.” alone; e2e waits on the marker. */}
     {quiet ? <View testID="sync-status-quiet" />
