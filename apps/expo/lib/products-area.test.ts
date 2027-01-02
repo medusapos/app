@@ -4,7 +4,7 @@ import {
   emptyChannelCount, PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
-  productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
+  productAreaStockLine, PRODUCTS_STOCK_KIT, PRODUCTS_STOCK_PACK, reservedUnits, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
   filterPlaceRowsByOptions, PRODUCTS_SHOWING, searchOpensProduct, variantAttributes, variationsFooterAt,
   STOCK_STATUS_DOTS, type ProductAreaItem, type ProductAreaRow,
 } from './products-area';
@@ -104,6 +104,30 @@ describe('productAreaRows', () => {
         stockValue: 0, priceValue: 600,
         categoryIds: [], tagIds: [], collectionId: null, regularPrice: '€6.00', salePrice: '', onSale: false, type: '', attributes: '', createdAt: '', updatedAt: '' },
     ]);
+  });
+
+  it('gives a row its one stock item\'s levels, or why its count is locked, and neither without a tracked item', () => {
+    const levels = [{ location_id: 'a', stocked_quantity: 12, reserved_quantity: 2 }, { location_id: 'b', stocked_quantity: 1 }];
+    const item = { required_quantity: 1, inventory: { location_levels: levels } };
+    const fields = (variant: object) => {
+      const [row] = productAreaRows([{ id: 'p', title: 'P', variants: [
+        { id: 'v', prices: eur(100), stock: { status: 'in_stock', quantity: 10 }, ...variant }] }], traits, 'EUR');
+      return Object.fromEntries(Object.entries(row).filter(([key]) => key === 'stockLevels' || key === 'stockLocked'));
+    };
+    const open = { stockLevels: [{ locationId: 'a', reserved: 2 }, { locationId: 'b', reserved: 0 }] };
+    expect(fields({ manage_inventory: true, inventory_items: [item] })).toStrictEqual(open);
+    expect(fields({ inventory_items: [{ inventory: item.inventory }] })).toStrictEqual(open);
+    expect(fields({ inventory_items: [item, item] })).toStrictEqual({ stockLocked: PRODUCTS_STOCK_KIT });
+    expect(fields({ inventory_items: [{ ...item, required_quantity: 6 }] })).toStrictEqual({ stockLocked: PRODUCTS_STOCK_PACK(6) });
+    for (const none of [{}, { inventory_items: null }, { inventory_items: [] }, { inventory_items: [null] }, { inventory_items: [{ inventory: null }] },
+      { manage_inventory: false, inventory_items: [item, item] }]) expect(fields(none)).toStrictEqual({});
+  });
+
+  it('counts the units reserved at the location, or all of them when no level names one', () => {
+    const stockLevels = [{ locationId: 'a', reserved: 2 }, { locationId: 'b', reserved: 3 }];
+    expect([reservedUnits({ stockLevels }, 'a'), reservedUnits({ stockLevels }, 'c'), reservedUnits({ stockLevels })]).toEqual([2, 0, 0]);
+    expect(reservedUnits({ stockLevels: [{ reserved: 2 }, { reserved: 3 }] }, 'a')).toBe(5);
+    expect(reservedUnits({}, 'a')).toBe(0);
   });
 
   it('labels untracked stock by status', () => {
