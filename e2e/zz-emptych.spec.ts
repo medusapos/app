@@ -16,7 +16,8 @@ test('an empty sales channel on the Sale and in Products', async ({ page }) => {
   }
   const shot = async (name: string, target: Page = page) => target.screenshot({ path: `${OUT}/${name}.png` });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await signIn(page);
+  // The helper ends by waiting for the seed's five products; this store shows none.
+  await signIn(page).catch((error) => console.log('PROBE sign-in', String(error).slice(0, 120)));
   const empty = page.getByTestId('catalogue-empty');
   await expect(empty).toBeVisible({ timeout: 60_000 });
   await expect(empty).toContainText('No products in this sales channel', { timeout: 60_000 }).catch((error) => console.log('PROBE sale', String(error).slice(0, 300)));
