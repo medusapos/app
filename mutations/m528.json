@@ -1,0 +1,17 @@
+{
+ "kind": "plugin",
+ "sha": "e2653ea45c9a2254e64d394873d7eda44562b47f",
+ "tests": [
+  "src/workflows/tally-order-refund/__tests__/rounding-only.unit.spec.ts"
+ ],
+ "mutations": [
+  {
+   "name": "u2336b-main-version-check",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "row.version !== last - rows.length + 1 + index",
+   "replace": "row.version !== index + 1 || rows.length !== last"
+  }
+ ],
+ "suite": "unit",
+ "perJob": 7
+}
