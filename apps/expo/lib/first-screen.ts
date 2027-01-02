@@ -5,7 +5,7 @@
 export {
   ActivityHeartbeatIcon, AlertCircleIcon, AlertTriangleIcon, Avatar, Button, Card, CashRegisterIcon, ChartLineIcon,
   CheckIcon, createSvgIcon, Dialog, DialogBody, DialogContent, DialogTitle, DiscountIcon, FontProvider, GiftIcon,
-  ICON_SETS, ICON_SETTINGS, IconButton, IconSetProvider, Input, InputField, Label, LiveTabScreen, NavDrawer, NavRail,
+  I18nProvider, ICON_SETS, ICON_SETTINGS, IconButton, IconSetProvider, Input, InputField, Label, LiveTabScreen, NavDrawer, NavRail,
   RadioGroup, RadioGroupItem, ReceiptIcon, resolveIconSet, ScaleProvider, SearchIcon, SettingsGroup, SettingsIcon,
   SettingsRow, SheetInsetProvider, ShoppingCartIcon, Text, Toast, ToastClose, ToastDescription, ToastTitle, ToneDisc,
   useFontType, UsersIcon, XIcon,

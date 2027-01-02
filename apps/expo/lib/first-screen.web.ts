@@ -1,5 +1,6 @@
 // The web build's first-screen.ts: the same names, each from its own file (metro.config.js resolves the paths).
 export { FontProvider, useFontType } from '@tallyui/components/src/fonts/font-provider';
+export { I18nProvider } from '@tallyui/components/src/i18n';
 export { LiveTabScreen } from '@tallyui/components/src/layout/live-tab-screen';
 export { ScaleProvider } from '@tallyui/components/src/scale/scale-provider';
 export { SettingsGroup } from '@tallyui/components/src/settings/settings-group';

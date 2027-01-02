@@ -978,7 +978,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
       aria-disabled={dimmed} style={{ opacity: dimmed ? 0.5 : 1 }}>
     <CatalogueCleanup onUnmount={clearCatalogueQuery} />
     {/* A failed first pull shows TU's empty state instead of an endless loading skeleton. */}
-    <I18nProvider locale="en" resources={catalogueResources}>
+    <I18nProvider resources={catalogueResources}>
     <Catalogue key={catalogueKey} products={catalogued} traits={catalogueTraits} currency={pricing.currency} lastSyncedAt={lastSyncedAt}
       pullError={error} noResults={noResults}
       rowsSlot={priceCheckNotice !== null ? <PriceCheckBanner /> : null}

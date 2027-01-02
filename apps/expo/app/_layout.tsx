@@ -5,7 +5,7 @@ import '../lib/use-address-step';
 import { useEffect } from 'react';
 import { Slot, Stack, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { SheetInsetProvider } from '../lib/first-screen';
+import { I18nProvider, SheetInsetProvider } from '../lib/first-screen';
 import { PortalHost } from '@tallyui/primitives';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable } from 'uniwind';
@@ -86,7 +86,7 @@ export default function RootLayout() {
   );
   // Above PortalHost so dialogs and sheets get the chosen font and icons too, and so does the last boundary's card.
   return (
-    <AppScale><AppFontProvider><AppIconSetProvider><CrashBoundary><ClearLocalDataGate><SheetInsetProvider bottom={bottom}><SessionProvider>
+    <AppScale><AppFontProvider><AppIconSetProvider><CrashBoundary><ClearLocalDataGate><SheetInsetProvider bottom={bottom}><I18nProvider><SessionProvider>
       <StatusBar style="auto" />
       <GatedApp />
       {/* One root host, after navigation and outside every gate (TallyUI's integration doc at 451a0ca): the
@@ -94,6 +94,6 @@ export default function RootLayout() {
           boundary, so a dialog that throws leaves the app up. */}
       <CrashBoundary cover><PortalHost /></CrashBoundary>
       <SettingNotSavedToast top={top} />
-    </SessionProvider></SheetInsetProvider></ClearLocalDataGate></CrashBoundary></AppIconSetProvider></AppFontProvider></AppScale>
+    </SessionProvider></I18nProvider></SheetInsetProvider></ClearLocalDataGate></CrashBoundary></AppIconSetProvider></AppFontProvider></AppScale>
   );
 }

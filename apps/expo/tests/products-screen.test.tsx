@@ -8,7 +8,7 @@ import { PortalHost } from '@tallyui/primitives';
 import { CustomerServiceError, SignInError, type StoreSettings as PricingSettings } from '@tallyui/core';
 import type { StorageHealth as StorageHealthReading } from '@tallyui/database';
 import { createOrderBuilder, DEFAULT_CATALOGUE_TABLE_COLUMNS, DEFAULT_CATALOGUE_VIEW_STATE, DEFAULT_TILE_FIELDS, finalizeOrder, useOrderOutbox, useSale, useStoreSettings, PRINTER_PROFILES_COLLECTION, type PosOrder } from '@tallyui/pos';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { router, usePathname } from 'expo-router';
 import { EARLIER_SALE_SAVING } from '../components/earlier-sale-note';
 import { filterGroupIcon, FolderIcon } from '../components/filter-chip-icons';
@@ -2612,6 +2612,18 @@ describe('ProductsScreen live stock', () => {
     const asOf = `as of ${formatStockSyncTime(pass)}`;
     expect(screen.getByRole('button', { name: /Small/ }).textContent).toContain(`In Stock · ${asOf}`);
     expect(screen.getByRole('button', { name: /Large/ }).textContent).toContain(`Out of Stock · ${asOf}`);
+  });
+
+  it('writes the as-of time as a German device does', async () => {
+    const options = Intl.DateTimeFormat().resolvedOptions();
+    const language = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: 'de-DE' });
+    onTestFinished(() => language.mockRestore());
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ products: [shirt], lastSyncedAt: new Date(0),
+      lastStockCheckAt: new Date('2026-09-24T10:42:00Z') }));
+    await mount();
+    fireEvent.click(screen.getByTestId('view-toggle-table'));
+    fireEvent.click(screen.getByTestId('product-row-shirt'));
+    expect(screen.getByRole('button', { name: /Large/ }).textContent).toMatch(/In Stock · as of 24\. Sept\., \d{2}:42$/);
   });
 
   it('reconciles stock once for each applied order with a new insufficient_stock warning', async () => {

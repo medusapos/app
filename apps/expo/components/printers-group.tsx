@@ -328,7 +328,7 @@ export function PrintersGroup({ session }: { session: Session }) {
           {/* As in v2's add-printer.web.tsx, explain browser support before Name. */}
           {web ? <Notice tone="info" testID="printer-form-web-notice"
             title="Web browsers can print directly to Epson and Star Micronics printers over the network." /> : null}
-          <I18nProvider locale="en" resources={PRINTER_FORM_RESOURCES}>
+          <I18nProvider resources={PRINTER_FORM_RESOURCES}>
             {/* Its fields scroll and its buttons stay, so nothing around it scrolls. */}
             <PrinterForm layout="dialog" printer={editing.printer} connections={['network']} onSave={save} onCancel={closeForm}
               // A browser cannot print to a Generic printer. The first printer added starts as the default, as in v2.
