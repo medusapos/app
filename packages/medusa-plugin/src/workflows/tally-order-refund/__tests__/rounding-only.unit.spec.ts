@@ -6,7 +6,7 @@ function sale(decimals = 2): Sale {
   const major = (minor: number) => `${minor}e-${decimals}`
   return {
     decimals, tillId: 'till', firstItems: ['A', 'B'].map(item_id => ({ item_id, version: 1 })),
-    sold: [{ id: 'A', quantity: '3', unit_price: major(508) }, { id: 'B', quantity: '1', unit_price: major(508) }],
+    versions: [{ id: 'A', version: 1, quantity: '3', unit_price: major(508), back: '0' }, { id: 'B', version: 1, quantity: '1', unit_price: major(508), back: '0' }],
     items: ['A', 'B'].map(id => ({ id, price: major(508), requested: 0, discount: false })),
     lines: [{ id: 'A', quantity: 4, grossMajor: major(2174.24), returnedQuantity: 1 },
       { id: 'B', quantity: 1, grossMajor: major(543.56), returnedQuantity: 1 }],
@@ -25,15 +25,15 @@ describe('#2311 the till compares the goods at their sold prices', () => {
   it.each<[string, (order: Sale) => void]>([
     ['an order from another channel', s => { delete s.tillId }],
     ['an exchange or claim, even if cancelled', s => { s.firstItems = [] }],
-    ['a missing product', s => { s.sold.push({ id: 'C', quantity: '1', unit_price: '0' }) }],
+    ['a missing product', s => { s.versions.push({ ...s.versions[1], id: 'C', unit_price: '0' }) }],
     ['a lower quantity', s => {
-      s.sold[0].quantity = '5'
+      s.versions[0].quantity = '5'
       s.payments[0].amount = s.payments[0].captures[0] = '32.61'
       s.refunds[0].adjustment_minor = 1088
       s.refunds[0].total_minor = 1632
       s.payments[0].refunds = ['16.32']
     }],
-    ['a changed price', s => { s.sold[0].unit_price = '5.08001' }],
+    ['a changed price without the versions in between', s => { s.versions[0].unit_price = '5.08001' }],
     ['a discounted product', s => { s.items[0].discount = true }],
     ['a discounted fee', s => { s.items.push({ id: 'fee', requested: 0, discount: true, fee: '0' }) }],
     ['a return still requested', s => { s.items[0].requested = 1 }],
@@ -83,8 +83,8 @@ describe('#2311 the till compares the goods at their sold prices', () => {
 
   it.each(['product', 'delivery', 'extra refund', 'delivery refund'])('counts the last cent for the %s', kind => {
     const s = sale(), less = kind === 'product'
-    s.sold[0].unit_price = s.items[0].price = '10'
-    s.sold[1].unit_price = s.items[1].price = s.lines[1].grossMajor = less ? '9.99' : '10'
+    s.versions[0].unit_price = s.items[0].price = '10'
+    s.versions[1].unit_price = s.items[1].price = s.lines[1].grossMajor = less ? '9.99' : '10'
     s.lines[0].grossMajor = '40'
     s.payments[0].amount = s.payments[0].captures[0] = less ? '39.99' : '40'
     if (kind === 'delivery') s.shipping.push({ total: '0.01', first: 2, ofReturn: false })
@@ -112,28 +112,108 @@ describe('#2311 the till compares the goods at their sold prices', () => {
     expect(roundingOnly(s)?.toString()).toBe('0')
   })
 
-  it('keeps the refusal when two price changes cancel each other out', () => {
+  // One cent of D is open. The raise and the cut don't hide it: A came back before its price was cut, so the cut gives nothing.
+  it('counts the cent still open when two price changes cancel each other out', () => {
     const s = sale(), ids = ['A', 'B', 'C', 'D']
     s.firstItems = ids.map(item_id => ({ item_id, version: 1 }))
-    s.sold = ids.map(id => ({ id, quantity: '1', unit_price: '10' }))
+    s.versions = [1, 2, 3, 4].flatMap(version => ids.map((id, i) => ({ id, version, quantity: version === 4 && i === 2 ? '2' : '1',
+      unit_price: version === 4 ? ['9.99', '10', '10', '10.01'][i] : '10', back: (i === 1 && version > 1) || (i === 0 && version > 2) ? '1' : '0' })))
     s.items = ids.map((id, i) => ({ id, price: ['9.99', '10', '10', '10.01'][i], requested: 0, discount: false }))
     s.lines = ids.map((id, i) => ({ id, quantity: i === 2 ? 2 : 1, grossMajor: i === 2 ? '20' : s.items[i].price, returnedQuantity: i < 2 ? 1 : 0 }))
     s.payments[0] = { id: 'cash', amount: '40', captures: ['40'], refunds: ['10'] }
     s.refunds[0].total_minor = 1000
-    expect(roundingOnly(s)).toBeNull()
+    expect(roundingOnly(s)?.toString()).toBe('1')
   })
 
   it('counts both products in a single refund', () => {
     const s = sale()
-    s.sold[0].quantity = '6'
+    s.versions[0].quantity = '6'
     s.lines[0] = { ...s.lines[0], quantity: 7, grossMajor: '38.0492' }
     s.firstItems.push({ item_id: 'C', version: 1 })
-    s.sold.push({ ...s.sold[1], id: 'C' })
+    s.versions.push({ ...s.versions[1], id: 'C' })
     s.items.push({ ...s.items[1], id: 'C' })
     s.lines.push({ ...s.lines[1], id: 'C' })
     s.refunds[0].lines.push({ orderLineId: 'C', quantity: 1 })
     s.refunds[0].total_minor = '1088'
     s.payments[0] = { id: 'cash', amount: '43.48', captures: ['43.48'], refunds: ['10.88'] }
     expect(roundingOnly(s)?.toString()).toBe('0')
+  })
+})
+
+/** One new version of the order: a price or quantity changed, or units came `back` in Admin or at the `till`, which may give `extra`. Amounts are in minor units. */
+type Step = { id: string; price?: number; quantity?: number; back?: number; till?: number; extra?: number }
+
+/** An order as its versions tell it. `percent` is a unit's gross per 100 of its price: 107 is 7 % on top, 100 has the tax in the price. */
+function story(goods: Record<string, [quantity: number, price: number]>, steps: Step[], decimals = 2, percent = 107): Sale {
+  const s = sale(decimals), major = (minor: number) => `${minor}e-${decimals}`, exact = (hundredths: number) => `${hundredths}e-${decimals + 2}`
+  const products = Object.entries(goods).map(([id, [quantity, price]]) => ({ id, quantity, price, back: 0, first: 1 }))
+  const copy = (version: number) => products.map(item => ({ id: item.id, version, quantity: `${item.quantity}`, unit_price: major(item.price), back: `${item.back}` }))
+  const paid = major(Math.round(products.reduce((sum, item) => sum + item.quantity * item.price * percent, 0) / 100))
+  s.versions = copy(1)
+  s.refunds = []
+  for (const [index, { id, price, quantity, back = 0, till = 0, extra = 0 }] of steps.entries()) {
+    let item = products.find(product => product.id === id)
+    if (!item) products.push(item = { id, quantity: 0, price: 0, back: 0, first: index + 2 })
+    Object.assign(item, { price: price ?? item.price, quantity: quantity ?? item.quantity, back: item.back + back + till })
+    if (till) s.refunds.push({ ...sale().refunds[0], lines: [{ orderLineId: id, quantity: till }], adjustment_minor: extra,
+      total_minor: Math.round(till * item.price * percent / 100) + extra })
+    s.versions.push(...copy(index + 2))
+  }
+  s.firstItems = products.map(item => ({ item_id: item.id, version: item.first }))
+  s.items = products.map(item => ({ id: item.id, price: major(item.price), requested: 0, discount: false }))
+  s.lines = products.map(item => ({ id: item.id, quantity: item.quantity, returnedQuantity: item.back, grossMajor: exact(item.quantity * item.price * percent) }))
+  s.payments = [{ id: 'cash', amount: paid, captures: [paid], refunds: s.refunds.map(row => major(Number(row.total_minor))) }]
+  return s
+}
+
+describe('#2336 the till compares the goods at their exact prices when a price was changed', () => {
+  type Case = [name: string, goods: Parameters<typeof story>[0], steps: Step[], figure: string | null, change?: (order: Sale) => void]
+  const goods: Case[1] = { A: [3, 508], B: [1, 508] }
+  const backB = { id: 'B', back: 1 }, tillA = { id: 'A', till: 1 }, raised = [backB, tillA, { id: 'A', price: 762 }], tripled = [backB, tillA, { id: 'A', price: 1524 }]
+  const worthB = (gross: string, paid: string) => (s: Sale) => {
+    s.lines[1].grossMajor = gross
+    s.payments[0].amount = s.payments[0].captures[0] = paid
+  }
+
+  it.each([0, 2, 3])('counts nothing open when B covers the raised price of A, with %d currency decimals', decimals => {
+    expect(roundingOnly(story(goods, raised, decimals))?.toString()).toBe('0')
+  })
+
+  it('counts nothing open when B covers the raised price of A, with the tax in the price', () => {
+    expect(roundingOnly(story(goods, raised, 2, 100))?.toString()).toBe('0')
+  })
+
+  it.each<Case>([
+    ['B is worth one cent less than the raise', goods, raised, '1', worthB('5.4256', '21.73')],
+    ['B is worth one cent more than the raise', goods, raised, '-1', worthB('5.4456', '21.75')],
+    ['A was raised before the till refunded one', { A: [3, 508], B: [1, 762] }, [{ id: 'A', price: 762 }, backB, tillA], '0'],
+    ['A was raised again after the till refunded one', { A: [3, 508], B: [5, 254] },
+      [{ id: 'B', back: 2 }, { id: 'A', price: 762 }, tillA, { id: 'A', price: 1016 }, { id: 'B', back: 3 }], '0'],
+    ['A was refunded at the raised price, then lowered to the old one', { A: [3, 508], B: [1, 254] }, [{ id: 'A', price: 762 }, backB, tillA, { id: 'A', price: 508 }], '0'],
+    ['the same, with B worth 2.72 more', goods, [{ id: 'A', price: 762 }, backB, tillA, { id: 'A', price: 508 }], null],
+    ['the till gave an extra cent', goods, [backB, { ...tillA, extra: 1 }, { id: 'A', price: 762 }], '1'],
+    ['the quantity of A went up as well', { A: [3, 508], B: [5, 254] }, [{ id: 'B', back: 5 }, tillA, { id: 'A', price: 762, quantity: 4 }], '0'],
+    ['shipping was added as well', { A: [3, 508], B: [2, 508] }, [{ id: 'B', back: 2 }, tillA, { id: 'A', price: 762 }], '0',
+      s => { s.shipping.push({ total: '5.4356', first: 5, ofReturn: false }) }],
+    ['B was lowered by 2.54 before it came back', goods, [tillA, { id: 'A', price: 762 }, { id: 'B', price: 254 }, backB], '0'],
+    ['B was lowered by 2.55 before it came back', goods, [tillA, { id: 'A', price: 763 }, { id: 'B', price: 253 }, backB], '2.14'],
+    ['one A came back in Admin and one at the till before the raise', goods, [{ id: 'A', back: 1 }, tillA, backB, { id: 'A', price: 1524 }], '0'],
+    ['one A came back in Admin before the raise and one at the till after it', goods, [{ id: 'A', back: 1 }, { id: 'A', price: 1524 }, tillA, backB], null],
+    ['one A came back at the till before the raise and one in Admin after it', goods, [tillA, { id: 'A', price: 1524 }, { id: 'A', back: 1 }, backB], null],
+    ['A came back in Admin only, before and after the raise', goods, [{ id: 'A', back: 1 }, { id: 'A', price: 1524 }, { id: 'A', back: 1 }], '0'],
+    ['A was sold for nothing and the till refunded one after the raise', { A: [3, 0], B: [3, 508] }, [{ id: 'B', back: 3 }, { id: 'A', price: 508 }, tillA], '0'],
+    ['A was sold for nothing and the till took one back before the raise', { A: [3, 0], B: [2, 508] }, [{ id: 'B', back: 2 }, tillA, { id: 'A', price: 508 }], '0'],
+    ['A was lowered to nothing', goods, [backB, tillA, { id: 'A', price: 0 }], null],
+    ['a return of the raised A was cancelled', goods, [backB, tillA, { id: 'A', back: 1 }, { id: 'A', back: -1 }, { id: 'A', price: 762 }], null],
+    ['a return of A was cancelled and its price never changed', goods, [backB, tillA, { id: 'A', back: 1 }, { id: 'A', back: -1 }, { id: 'A', quantity: 4 }], '0'],
+    ['the last version of A is missing', goods, raised, null, s => { s.versions = s.versions.filter(row => row.id !== 'A' || row.version !== 4) }],
+    ['one version of A is there twice and another is missing', goods, raised, null, s => { s.versions = s.versions.flatMap(row => row.id !== 'A' || row.version < 2 || row.version > 3 ? [row] : row.version === 2 ? [row, row] : []) }],
+    ['A has a unit back that no version tells of', goods, tripled, null, s => { s.lines[0].returnedQuantity = 2 }],
+    ['the price of a product added after the sale was changed', goods, [backB, tillA, { id: 'C', price: 500, quantity: 1 }, { id: 'C', price: 508 }], null],
+    ['the sale was paid more than half a cent short', goods, raised, null, worthB('5.4356', '21.735')],
+  ])('when %s', (_name, sold, steps, figure, change = () => {}) => {
+    const order = story(sold, steps)
+    change(order)
+    expect(roundingOnly(order)?.toString() ?? null).toBe(figure)
   })
 })

@@ -789,18 +789,21 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 1100, { totalMinor: 1100 })
       })
 
-      // #2336: nobody owes this part of a cent, so the till should not wait for it.
-      it('Q86: B covers the raised price of A but for part of a cent, and the till refunds A once a cent is recorded as paid in Admin', async () => {
+      // #2336: nobody owes this part of a cent, so the till doesn't wait for it.
+      it.each([['paid in cash', 0], ['half paid by card', 1087]])('Q86: B covers the raised price of A but for part of a cent, and the till refunds both A, %s', async (_name, card) => {
         await tax(7)
-        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        const sale = await sell(card, 0, 508, 3, 0, 0, 508, true, 7)
         await backB(sale)
         await ask(sale, 1, 0, 544, { totalMinor: 544 })
         await price(sale, 7.62)
         expect(await owes(sale)).toBeCloseTo(0.0068, 6)
         expect(await creditLines(sale)).toBe(0)
-        await refusedUntilPaid(sale, 1, { totalMinor: 816 })
-        await payInAdmin(sale.orderId, 0.01)
         await ask(sale, 1, 0, 816, { totalMinor: 816 })
+        expect((await state(sale.orderId)).paid).toEqual(card ? { [sale.card]: 10.87, [sale.own]: 2.73 } : { [sale.own]: 13.6 })
+        // 8.14 of the 21.74 paid is left, one cent less than the price of the last A.
+        await ask(sale, 1, 0, overMoney, { totalMinor: 815 }, "The refund total differs from the store's.")
+        await ask(sale, 1, 0, 814, { adjustmentMinor: -1, totalMinor: 814 })
+        expect((await state(sale.orderId)).paid).toEqual(card ? { [sale.card]: 10.87, [sale.own]: 10.87 } : { [sale.own]: 21.74 })
       })
 
       it('Q87: A went up by one cent and nothing came back, so the till waits for the three cents', async () => {
