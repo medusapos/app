@@ -1,0 +1,45 @@
+{
+ "kind": "app",
+ "sha": "d508a6d14e4b303cafc0f16f6c8e7a059b5d4c9a",
+ "tests": [
+  "apps/expo/tests/order-refund.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "rw-code",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "code === 'platform_error' ? data",
+   "replace": "code ? data"
+  },
+  {
+   "name": "rw-type",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "typeof platformMessage !== 'string' || !platformMessage",
+   "replace": "!platformMessage"
+  },
+  {
+   "name": "rw-empty",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "typeof platformMessage !== 'string' || !platformMessage",
+   "replace": "typeof platformMessage !== 'string'"
+  },
+  {
+   "name": "rw-match",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "platformMessage.includes('already has an existing active order change')",
+   "replace": "Math.random() < 0"
+  },
+  {
+   "name": "rw-always",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "platformMessage.includes('already has an existing active order change')",
+   "replace": "Math.random() < 2"
+  },
+  {
+   "name": "rw-raw",
+   "file": "apps/expo/components/order-refund-dialog.tsx",
+   "find": "? ORDER_BEING_CHANGED : platformMessage;",
+   "replace": "? ORDER_BEING_CHANGED : message;"
+  }
+ ]
+}

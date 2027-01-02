@@ -1,0 +1,51 @@
+{
+ "kind": "app",
+ "sha": "d0fe1857d3452d334e33b9dda7812d123d9c0047",
+ "tests": [
+  "apps/expo/lib/shortcuts.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "ok-dead",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "event.key === 'Dead' || (event.key",
+   "replace": "(event.key"
+  },
+  {
+   "name": "ok-mark",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "/\\p{M}/u.test(event.key.normalize('NFD'))",
+   "replace": "/\\p{M}/u.test(event.key)"
+  },
+  {
+   "name": "ok-orders",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "if (id === 'orders.open') return event.key.toLowerCase() === 'o' ? id : null;",
+   "replace": ""
+  },
+  {
+   "name": "ok-orders-free",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "event.key.toLowerCase() === 'o' ? id : null",
+   "replace": "id"
+  },
+  {
+   "name": "ok-arrows",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "if (id === 'cart.previous' || id === 'cart.next') return null;",
+   "replace": ""
+  },
+  {
+   "name": "ok-arrow-one",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "if (id === 'cart.previous' || id === 'cart.next') return",
+   "replace": "if (id === 'cart.previous') return"
+  },
+  {
+   "name": "ok-old-rule",
+   "file": "apps/expo/lib/shortcuts.ts",
+   "find": "return event.key === 'Dead' ||",
+   "replace": "return event.key.toLowerCase() !== event.code.slice(3).toLowerCase() ||"
+  }
+ ]
+}
