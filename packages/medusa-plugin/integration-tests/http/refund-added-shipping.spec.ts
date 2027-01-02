@@ -443,12 +443,12 @@ medusaIntegrationTestRunner({
         expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: amounts.reduce((sum, amount) => sum + amount, 0) / 100, ...(back && { [later]: back }) })
       })
 
-    describe('#2311 the till refunds goods when the additions are covered', () => {
-      async function tax(rate: number) {
-        const { tax_rates: rates } = (await api.get('/admin/tax-rates?limit=100', { headers })).data
-        await admin(`tax-rates/${rates.find((rate: Row) => rate.code === 'DE19').id}`, { rate })
-      }
+    async function tax(rate: number) {
+      const { tax_rates: rates } = (await api.get('/admin/tax-rates?limit=100', { headers })).data
+      await admin(`tax-rates/${rates.find((rate: Row) => rate.code === 'DE19').id}`, { rate })
+    }
 
+    describe('#2311 the till refunds goods when the additions are covered', () => {
       async function refundA(card = 0) {
         await tax(7)
         const sale = await sell(card, 0, 508, 3, 0, 0, 508, true, 7)
@@ -787,6 +787,75 @@ medusaIntegrationTestRunner({
         await price(sale, 2, 1, sale.lineB!)
         expect(await owes(sale)).toBeCloseTo(0, 6)
         await ask(sale, 1, 0, 1100, { totalMinor: 1100 })
+      })
+
+      // #2336: nobody owes this part of a cent, so the till should not wait for it.
+      it('Q86: B covers the raised price of A but for part of a cent, and the till refunds A once a cent is recorded as paid in Admin', async () => {
+        await tax(7)
+        const sale = await sell(0, 0, 508, 3, 0, 0, 508, true, 7)
+        await backB(sale)
+        await ask(sale, 1, 0, 544, { totalMinor: 544 })
+        await price(sale, 7.62)
+        expect(await owes(sale)).toBeCloseTo(0.0068, 6)
+        expect(await creditLines(sale)).toBe(0)
+        await refusedUntilPaid(sale, 1, { totalMinor: 816 })
+        await payInAdmin(sale.orderId, 0.01)
+        await ask(sale, 1, 0, 816, { totalMinor: 816 })
+      })
+
+      it('Q87: A went up by one cent and nothing came back, so the till waits for the three cents', async () => {
+        const sale = await sellAB()
+        await price(sale, 10.01)
+        expect(await owes(sale)).toBeCloseTo(0.03, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 998 })
+        await refusedUntilPaid(sale, 1, { totalMinor: 1001 })
+        await payInAdmin(sale.orderId, 0.03)
+        await ask(sale, 1, 0, 1001, { totalMinor: 1001 })
+      })
+
+      it('Q88: the raised price of A is paid in two parts, and the till waits for the second', async () => {
+        const sale = await sellAB()
+        await price(sale, 14)
+        await backB(sale)
+        await payInAdmin(sale.orderId, 4)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
+        await payInAdmin(sale.orderId, 3)
+        await oneByOne(sale, [1400, 1400], { [sale.own]: 28 })
+      })
+
+      it('Q89: the till waits while the raised price of A is only partly taken back, and refunds A once it is', async () => {
+        const sale = await sellAB()
+        await price(sale, 14)
+        await backB(sale)
+        await price(sale, 12)
+        expect(await owes(sale)).toBeCloseTo(1, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1200 })
+        await price(sale, 10)
+        expect(await owes(sale)).toBeCloseTo(-5, 6)
+        await oneByOne(sale, [1000, 1000, 1000])
+      })
+
+      it('Q90: an extra amount given before the raise counts as money paid back, so the till waits for the rest', async () => {
+        const sale = await sellAB()
+        await backB(sale)
+        await ask(sale, 0, 0, 300, { adjustmentMinor: 300, totalMinor: 300 })
+        await price(sale, 11)
+        expect(await owes(sale)).toBeCloseTo(1, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1100 })
+        await payInAdmin(sale.orderId, 1)
+        await ask(sale, 1, 0, 1100, { totalMinor: 1100 })
+      })
+
+      it('Q91: shipping was added beside the raised price of A, and the till waits until both are paid', async () => {
+        const sale = await sellAB()
+        await price(sale, 14)
+        await edit(sale)
+        await backB(sale)
+        await payInAdmin(sale.orderId, 4.76)
+        expect(await owes(sale)).toBeCloseTo(7, 6)
+        await refusedUntilPaid(sale, 1, { totalMinor: 1400 })
+        await payInAdmin(sale.orderId, 7)
+        await ask(sale, 1, 0, 1400, { totalMinor: 1400 })
       })
     })
 
