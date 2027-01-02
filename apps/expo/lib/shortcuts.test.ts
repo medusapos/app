@@ -49,11 +49,14 @@ describe('shortcutFor', () => {
   it('still matches a key of ƒ with code KeyF', () => {
     expect(press({ code: 'KeyF', key: 'ƒ', altKey: true })).toBe('search.focus');
   });
-  it('in a text field, a Mac Option chord that types a character is left to the field', () => {
-    for (const [code, key] of [['KeyN', 'Dead'], ['KeyN', 'ñ'], ['KeyO', 'ó'], ['KeyP', 'π']]) {
+  it.each([['KeyN', 'Dead'], ['KeyN', 'ñ'], ['KeyN', 'ń'], ['KeyD', '\u1e0b'], ['KeyO', 'ó'], ['KeyO', 'ø']])(
+    'in a text field, a Mac Option chord that types a letter or is a dead key is left to the field: %s %s', (code, key) => {
       expect(press({ code, key, altKey: true, editable: true })).toBeNull();
-    }
-  });
+    });
+  it.each([['KeyP', 'π', 'checkout.open'], ['KeyD', '∂', 'discount.open'], ['KeyV', '√', 'sale.void']])(
+    'in a text field, a Mac Option chord that types a symbol maps: %s %s', (code, key, id) => {
+      expect(press({ code, key, altKey: true, editable: true })).toBe(id);
+    });
   it('in a text field, Alt+F and Alt+/ still map whatever they type', () => {
     expect(press({ code: 'KeyF', key: 'ƒ', altKey: true, editable: true })).toBe('search.focus');
     expect(press({ code: 'Slash', key: '÷', altKey: true, editable: true })).toBe('help.open');
@@ -239,6 +242,23 @@ describe('useShortcutKeys on web', () => {
     input.blur();
     fire({ key: '?', code: 'Slash' });
     expect(onHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it('in a focused field, ⌥P runs checkout and types no π; ⌥N is left to type ñ', () => {
+    const newSale = vi.fn();
+    renderHook(() => useShortcut('sale.new', newSale));
+    const { checkout } = keys();
+    const input = document.body.appendChild(document.createElement('input'));
+    input.focus();
+    const type = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { altKey: true, bubbles: true, cancelable: true, ...init });
+      act(() => { input.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(type({ code: 'KeyP', key: 'π' })).toBe(true);
+    expect(checkout).toHaveBeenCalledTimes(1);
+    expect(type({ code: 'KeyN', key: 'ñ' })).toBe(false);
+    expect(newSale).not.toHaveBeenCalled();
   });
 
   it('a keydown already claimed by a document capture listener (the wedge scanner) does not run', () => {
