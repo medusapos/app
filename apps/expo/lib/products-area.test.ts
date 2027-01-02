@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductTraits, VariantSummary } from '@tallyui/core';
 import {
+  emptyChannelCount, PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION,
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByCollection, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductCollections, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts, productAreaRows,
   productAreaStockLine, productCollectionIds, productOptionLines, productTags, productTypeIds, productTypeValue, PRODUCTS_VARIATIONS,
@@ -172,6 +173,35 @@ describe('productAreaRows', () => {
       { id: 'above', price: '€10.00', regularPrice: '€10.00', salePrice: '', onSale: false },
       { id: 'usd', price: '€10.00', regularPrice: '€10.00', salePrice: '', onSale: false },
     ]);
+  });
+});
+
+describe('emptyChannelCount', () => {
+  const empty = { products: [], pullState: 'synced' as const, error: undefined, unlisted: { count: 12, stale: false } };
+
+  it('counts the products outside the channel, also after a stale check', () => {
+    expect(emptyChannelCount(empty)).toBe(12);
+    expect(emptyChannelCount({ ...empty, unlisted: { count: 12, stale: true } })).toBe(12);
+  });
+
+  it.each([
+    ['a product in the channel', { products: [{}] }],
+    ['a first pull still connecting', { pullState: 'connecting' as const }],
+    ['a pull still running', { pullState: 'syncing' as const }],
+    ['no pull yet', { pullState: undefined }],
+    ['an error', { error: 'Failed to fetch' }],
+    ['no product outside the channel', { unlisted: { count: 0, stale: false } }],
+    ['no count yet', { unlisted: undefined }],
+  ])('is 0 with %s', (_label, over) => {
+    expect(emptyChannelCount({ ...empty, ...over })).toBe(0);
+  });
+
+  it.each([
+    [1, "1 product in the store isn't in this till's sales channel. Add it to the channel in Medusa Admin."],
+    [12, "12 products in the store aren't in this till's sales channel. Add them to the channel in Medusa Admin."],
+    [1234, `${(1234).toLocaleString()} products in the store aren't in this till's sales channel. Add them to the channel in Medusa Admin.`],
+  ])('words %i', (count, text) => {
+    expect(PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION(count)).toBe(text);
   });
 });
 
