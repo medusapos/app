@@ -1,0 +1,73 @@
+{
+ "kind": "app",
+ "sha": "5df8558118e76ee8c3b207c617735aa405dc67d1",
+ "tests": [
+  "apps/expo/lib/order-billing.test.ts",
+  "apps/expo/lib/orders-table.test.ts",
+  "apps/expo/tests/orders-table-tablet.test.tsx",
+  "apps/expo/tests/store-order-coupons.test.tsx",
+  "apps/expo/tests/store-orders-refresh.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "wf-till-sale",
+   "file": "apps/expo/lib/orders-table.ts",
+   "find": "return order.clientOrderId || order.status === 'canceled' || !status",
+   "replace": "return order.status === 'canceled' || !status"
+  },
+  {
+   "name": "wf-canceled",
+   "file": "apps/expo/lib/orders-table.ts",
+   "find": "order.clientOrderId || order.status === 'canceled' || !status",
+   "replace": "order.clientOrderId || !status"
+  },
+  {
+   "name": "wf-unknown-word",
+   "file": "apps/expo/lib/orders-table.ts",
+   "find": "? undefined : FULFILMENT_TEXT.get(status);",
+   "replace": "? undefined : (FULFILMENT_TEXT.get(status) ?? status);"
+  },
+  {
+   "name": "wf-not-a-string",
+   "file": "apps/expo/lib/order-billing.ts",
+   "find": "typeof order.fulfillment_status === 'string' ? order.fulfillment_status : null",
+   "replace": "order.fulfillment_status as string"
+  },
+  {
+   "name": "wf-stale-read",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "...[...fulfilments].filter(([id]) => freshIds.has(id)),",
+   "replace": "...[...fulfilments].filter(([id]) => !freshIds.has(id)),"
+  },
+  {
+   "name": "wf-other-store",
+   "file": "apps/expo/lib/store-orders.ts",
+   "find": "fulfilments: billing.context === context ? billing.fulfilments : NO_NOTES",
+   "replace": "fulfilments: billing.fulfilments"
+  },
+  {
+   "name": "wf-sheet-unwired",
+   "file": "apps/expo/components/orders-screen.tsx",
+   "find": "      fulfilment={openStore ? store.fulfilments.get(openStore.id) : undefined}\n",
+   "replace": ""
+  },
+  {
+   "name": "wf-sheet-text",
+   "file": "apps/expo/components/store-order-detail-sheet.tsx",
+   "find": "          orderFulfilmentText(order, fulfilment)].filter",
+   "replace": "          undefined].filter"
+  },
+  {
+   "name": "wf-phone-row",
+   "file": "apps/expo/components/orders-table.tsx",
+   "find": "            {fulfilment}\n          </ListRow>",
+   "replace": "          </ListRow>"
+  },
+  {
+   "name": "wf-wide-row",
+   "file": "apps/expo/components/orders-table.tsx",
+   "find": "{statusBadge}{fulfilment}</TableCell>",
+   "replace": "{statusBadge}</TableCell>"
+  }
+ ]
+}
