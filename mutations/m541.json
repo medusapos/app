@@ -1,0 +1,145 @@
+{
+ "kind": "plugin",
+ "suite": "unit",
+ "sha": "34120b780f2e7beeeba56128fe24348e1edd05be",
+ "tests": [
+  "src/workflows/tally-order-refund/__tests__/store-credit.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/quote.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/payload-shape.unit.spec.ts",
+  "src/workflows/tally-order-refund/__tests__/price.unit.spec.ts"
+ ],
+ "mutations": [
+  {
+   "name": "3a-requested",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "if (credit.requestedInAdmin)",
+   "replace": "if (Math.random() < 0)"
+  },
+  {
+   "name": "3b-other-payment",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "if (input.paidLater)",
+   "replace": "if (Math.random() < 0)"
+  },
+  {
+   "name": "3c-partial",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "if (!takesRest && (",
+   "replace": "if (Math.random() < 0 && ("
+  },
+  {
+   "name": "4-cap",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "const totalMinor = Math.min(priceMinor, roomMinor)",
+   "replace": "const totalMinor = priceMinor"
+  },
+  {
+   "name": "4-below-zero",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "if (roomMinor < 0)",
+   "replace": "if (Math.random() < 0)"
+  },
+  {
+   "name": "6-missing",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "if (takesRest && (openStoreCreditMinor",
+   "replace": "if (Math.random() < 0 && (openStoreCreditMinor"
+  },
+  {
+   "name": "6-different",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "\"The amount that stays open differs from the store's.\"",
+   "replace": "null"
+  },
+  {
+   "name": "deduction-not-kept",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "deductedMinor: credit.deductedMinor + deductedMinor([request.adjustmentMinor])",
+   "replace": "deductedMinor: credit.deductedMinor"
+  },
+  {
+   "name": "earlier-deduction-lost",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "deductedMinor: credit.deductedMinor + deductedMinor([request.adjustmentMinor])",
+   "replace": "deductedMinor: deductedMinor([request.adjustmentMinor])"
+  },
+  {
+   "name": "shipping-not-kept",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "shippingKeptMinor: shippingLeftMinor - shippingMinor",
+   "replace": "shippingKeptMinor: 0"
+  },
+  {
+   "name": "given-back-lost",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "const creditMinor = credit.soldMinor - credit.givenBackMinor",
+   "replace": "const creditMinor = credit.soldMinor"
+  },
+  {
+   "name": "back-sums-instead-of-max",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "line => Math.max(refunded.get(line.id) ?? 0, line.returnedQuantity",
+   "replace": "line => (refunded.get(line.id) ?? 0) + Math.max(0, line.returnedQuantity"
+  },
+  {
+   "name": "requested-counts-as-back",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "(credit.requested[line.id] ?? 0)) + (now",
+   "replace": "0) + (now"
+  },
+  {
+   "name": "open-payment-lost",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "openPaymentMinor: Math.max(0, leftMinor - openStoreCreditMinor)",
+   "replace": "openPaymentMinor: 0"
+  },
+  {
+   "name": "lines-not-reduced",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "lines: takeOffLines(priced, Math.max(0, priceMinor - roomMinor), priceMinor)",
+   "replace": "lines: priced"
+  },
+  {
+   "name": "mismatch-total",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": ": totalMinor !== request.totalMinor ?",
+   "replace": ": Math.random() < 0 ?"
+  },
+  {
+   "name": "shipping-too-much",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/store-credit.ts",
+   "find": "const message = request.shippingMinor > shippingLeftMinor ?",
+   "replace": "const message = Math.random() < 0 ?"
+  },
+  {
+   "name": "split-remainder",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/price.ts",
+   "find": "for (const share of byRemainder.slice(0, left)) share.part += 1",
+   "replace": "for (const share of byRemainder.slice(0, 0)) share.part += 1"
+  },
+  {
+   "name": "quote-drops-open",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/quote.ts",
+   "find": "    ...priced.open,\n",
+   "replace": ""
+  },
+  {
+   "name": "quote-second-pass",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/quote.ts",
+   "find": ": await priceAt(serverMinor, { openStoreCreditMinor, openPaymentMinor })",
+   "replace": ": await priceAt(serverMinor)"
+  },
+  {
+   "name": "v1-accepts",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/payload-shape.ts",
+   "find": "field !== 'cashRoundingMinor' && !OPEN_FIELDS.includes(field)",
+   "replace": "field !== 'cashRoundingMinor'"
+  },
+  {
+   "name": "shape-negative",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/payload-shape.ts",
+   "find": "!== undefined) check(Number.isSafeInteger(payload[field]) && (payload[field] as number) >= 0",
+   "replace": "!== undefined) check(Number.isSafeInteger(payload[field]) && (payload[field] as number) >= -9"
+  }
+ ]
+}
