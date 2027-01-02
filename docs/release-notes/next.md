@@ -44,6 +44,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **An opened closure says its store, register, times and cashier** instead of its number twice.
 - **The Open register card scrolls on a low screen,** such as a phone held sideways, so its button can always be reached.
 - **Coupon codes, surnames and dates stay in one piece on a tablet.**
+- **The Products list shows stock counts and regular prices whole on an upright tablet.** Before, a stock of 40 read "4.".
 - **All, Open and Closed above the closures look like the app's other tabs.**
 - **A closed register shows its last drawer count in Reports:** expected, counted and the drawer result. A register that counts blind shows no figures. On a phone the button has its own row.
 - **On a phone, the browser's Back on the cart shows Products,** and a reload keeps the cart open. On the demo site a reload still shows Products.
