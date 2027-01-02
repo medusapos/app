@@ -93,12 +93,13 @@ describe('ReceiptPickers', () => {
     }
   });
 
-  it('gives both triggers and every template and printer option a 48px minimum height', () => {
+  it('gives both triggers and every option a 48px minimum height, and both values the theme text colour', () => {
     render(<><ReceiptPickers templateId="thermal-80mm" onTemplateChange={vi.fn()} printers={[epson]} /><PortalHost /></>);
     const template = screen.getByTestId('receipt-template-select');
     const printer = screen.getByTestId('receipt-printer-select');
     expect(classes(template)).toContain('min-h-12');
     expect(classes(printer)).toContain('min-h-12');
+    for (const trigger of [template, printer]) expect(classes(trigger.firstElementChild!)).toContain('text-foreground');
     fireEvent.click(template);
     for (const item of screen.getAllByTestId(/^receipt-template-option-/)) expect(classes(item)).toContain('min-h-12');
     fireEvent.click(screen.getByTestId('receipt-template-option-thermal-80mm'));

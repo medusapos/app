@@ -157,7 +157,7 @@ function EditQuickFilter({ button, original, labels, matchNames, onUpdate, onRem
         const chosen = QUICK_FILTER_ORDERS.find((entry) => entry.id === option?.value);
         if (chosen) update({ sort: chosen.sort });
       }}>
-        <SelectTrigger testID="edit-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" /></SelectTrigger>
+        <SelectTrigger testID="edit-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" className="text-foreground" /></SelectTrigger>
         <SelectContent>
           {QUICK_FILTER_ORDERS.filter((entry) => ticked > 0 || entry.sort).map((entry) => <SelectItem key={entry.id} testID={`edit-quick-filter-order-${entry.id}`} value={entry.id} label={entry.label}>
             <Text>{entry.label}</Text>

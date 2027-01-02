@@ -148,7 +148,7 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
                 {field !== 'onSale' ? <FilterPicker {...pickerWords[field]} items={items} index={index} waiting={field === waiting} label={label} testID={testID} onPick={pick} />
                 : <Select value={{ value: String(index), label: items[index]?.name ?? 'Choose…' }} onValueChange={({ value }) => pick(Number(value))}>
                   <SelectTrigger testID={testID} accessibilityLabel={label}>
-                    <SelectValue placeholder={label} />
+                    <SelectValue placeholder={label} className="text-foreground" />
                   </SelectTrigger>
                   <SelectContent>
                     {items.map(({ id, name }, i) => <SelectItem key={i} testID={`${testID}-${id ?? 'any'}`} value={String(i)} label={name}>
@@ -166,7 +166,7 @@ export function AddQuickFilter({ options, matchNames, onAdd }: {
               <Select value={{ value: order.id, label: order.label }} onValueChange={({ value }) => {
                 setOrder(QUICK_FILTER_ORDERS.find((entry) => entry.id === value)!);
               }}>
-                <SelectTrigger testID="add-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" /></SelectTrigger>
+                <SelectTrigger testID="add-quick-filter-order" accessibilityLabel="Order by"><SelectValue placeholder="Order by" className="text-foreground" /></SelectTrigger>
                 <SelectContent>
                   {QUICK_FILTER_ORDERS.map((entry) => <SelectItem key={entry.id} testID={`add-quick-filter-order-${entry.id}`} value={entry.id} label={entry.label}>
                     <Text>{entry.label}</Text>
