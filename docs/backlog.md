@@ -29,7 +29,7 @@ v0.1.0 ships `@medusapos/medusa-plugin` as a tarball attached to the GitHub rele
 It needs:
 - an npm organisation or scope for `@medusapos`, which Paul creates;
 - the package linked to this repository's workflow as a trusted publisher;
-- QUICKSTART and the release note switched to install by name.
+- QUICKSTART and the release note switched to install by name (done; QUICKSTART 2027-01-02).
 
 ## Register contract 4
 
