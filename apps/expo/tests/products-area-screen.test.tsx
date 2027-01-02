@@ -4835,6 +4835,118 @@ describe.each(['keypad', 'input'])('the Stock count edit, %s', (way) => {
         expect(made.sent()).toEqual([[50, 51]]);
         expect([cell.value, error(), line()]).toEqual(['48', undefined, undefined]);
       });
+
+      describe('after a save', () => {
+        const noticed = () => screen.queryByTestId('product-edit-stock-notice-v1')?.textContent;
+        const saved48 = async () => {
+          const made = await start([item([level(50, 3)])], 50);
+          const cell = await findCell(id);
+          await enterCell(cell);
+          await typeAndBlur(cell, '48');
+          expect(made.sent()).toEqual([[50, 48]]);
+          expect([cell.value, error(), line()]).toEqual(['45', undefined, undefined]);
+          return { ...made, cell };
+        };
+
+        it.each([
+          { row: 1, typed: '49', says: 'The store has changed this to 47. Nothing was saved.' },
+          { row: 2, typed: '47', says: 'The store already has 47.' },
+        ])('own save $row: $typed typed, and the store already moved to 47', async ({ typed, says }) => {
+          const { store } = await start([item([level(50, 3)])], 50);
+          const cell = await findCell(id);
+          await enterCell(cell);
+          store.quantity = 47;
+          await typeAndBlur(cell, typed);
+          expect(noticed()).toContain(says);
+          expect(line()).toBeUndefined();
+          fireEvent.click(within(screen.getByTestId('product-edit-stock-notice-v1')).getByRole('button', { name: 'Dismiss' }));
+          expect([cell.value, error(), line()]).toEqual(['47', undefined, undefined]);
+        });
+
+        it.each([
+          { row: 3, store: 47, after: '47', again: undefined },
+          { row: 4, store: 50, after: '47', again: reservedLine },
+        ])('own save $row: a price save of the same row brings $store in stock', async ({ store: inStock, after, again }) => {
+          const { store, productEdit, sent } = await start([item([level(50, 3)])], 50);
+          productEdit.update.mockResolvedValue({ status: 'saved', snapshot: { basePrice: { amount: 1250, currency: 'EUR', taxInclusive: false } } });
+          const price = await findCell('product-edit-basePrice-v1');
+          await enterCell(price);
+          store.quantity = inStock;
+          await typeAndBlur(price, '12.50');
+          expect(productEdit.update).toHaveBeenCalledTimes(1);
+          const cell = await findCell(id);
+          expect([cell.value, error(), line()]).toEqual([after, undefined, undefined]);
+          await enterCell(cell);
+          expect(line()).toBe(again);
+          expect(sent()).toEqual([]);
+        });
+
+        it('own saves 5 and 6: 48 saved, then opened again before the sync and left', async () => {
+          const { cell, sent } = await saved48();
+          await enterCell(cell);
+          expect([shown(cell), line()]).toEqual(['48', '48 in stock, 3 reserved']);
+          await leaveCell(cell);
+          expect([cell.value, error(), line()]).toEqual(['45', undefined, undefined]);
+          expect(sent()).toHaveLength(1);
+        });
+
+        it.runIf(keypad)('own save 7: 48 saved, then the row\'s 45 typed before the read stops once', async () => {
+          const { cell, ...made } = await saved48();
+          await early(made, cell, '45');
+          expect(made.sent()).toHaveLength(1);
+          expect(error()).toBe('45 is what can still be sold: 48 are in stock and 3 of them are reserved. Press the field again to enter the number in stock.');
+          expect(line()).toBe('48 in stock, 3 reserved');
+          await early(made, cell, '45');
+          expect(made.sent()).toEqual([[50, 48], [48, 45]]);
+        });
+
+        it('own save 8: 48 saved, then the sync brings it', async () => {
+          const { cell, show } = await saved48();
+          await show(item([level(48, 3)]));
+          expect([cell.value, error(), line()]).toEqual(['45', undefined, undefined]);
+        });
+
+        it('own save 9: 48 saved, then somebody else makes it 46', async () => {
+          const { cell, store } = await saved48();
+          // The second time 48 is somebody else's count as well.
+          for (const count of [46, 48]) {
+            store.quantity = count;
+            await enterCell(cell);
+            expect([shown(cell), line()]).toEqual([String(count), undefined]);
+            await leaveCell(cell);
+            expect([cell.value, error(), line()]).toEqual([String(count), undefined, undefined]);
+          }
+        });
+
+        it.runIf(keypad)('own save 10: a box emptied before the read has not told the store\'s count', async () => {
+          const made = await start([item([level(50, 3)])], 53);
+          const cell = await findCell(id);
+          const answer = hold(made.fetchMock, 53);
+          await enterCell(cell);
+          await typeInCell(cell, '');
+          await leaveCell(cell);
+          await answer();
+          expect(error()).toBe('Enter a whole number of 0 or more.');
+          await early(made, cell, '48');
+          expect(error()).toBe('The count changed to 53 while this field was open. Press the field to read it again.');
+          expect(made.sent()).toEqual([]);
+        });
+
+        it('own save 11: a refused 48 is not a save, even when the store has 48 later', async () => {
+          const { fetchMock, store } = await start([item([level(50, 3)])], 50);
+          const cell = await findCell(id);
+          await enterCell(cell);
+          fetchMock.mockResolvedValueOnce(Response.json({}, { status: 422 }));
+          await typeAndBlur(cell, '48');
+          expect(noticed()).toContain('The store refused this value. Nothing was saved.');
+          expect(line()).toBe(reservedLine);
+          fireEvent.click(within(screen.getByTestId('product-edit-stock-notice-v1')).getByRole('button', { name: 'Dismiss' }));
+          expect([cell.value, error(), line()]).toEqual(['47', undefined, undefined]);
+          store.quantity = 48;
+          await enterCell(cell);
+          expect([shown(cell), line()]).toEqual(['48', undefined]);
+        });
+      });
     });
 
     it.each([

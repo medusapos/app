@@ -8,6 +8,7 @@ import { noticeText } from './products-edit-price-cell';
 import { STANDALONE_FIELD } from './standalone-field';
 import { useKeypadEntry } from './use-keypad-entry';
 
+const NOT_WHOLE = 'Enter a whole number of 0 or more.';
 const are = (count: number, of = '') => `${count.toLocaleString()}${of} ${count === 1 ? 'is' : 'are'}`;
 
 /** Edit the absolute count at the till location, starting from the store's snapshot rather than the catalogue row; on a keypad on the web. */
@@ -21,7 +22,8 @@ export function EditableStockCount({ row, edit, readOnly, offline }: {
   const reserved = stock ? reservedUnits(row, stock.location?.id) : 0, onHand = (row.stockValue ?? 0) + reserved;
   const [text, setText] = useState(''), [error, setError] = useState<string>();
   const [focused, setFocused] = useState(false), [unread, setUnread] = useState(false);
-  const [catalogue, setCatalogue] = useState({ snapshot, onHand, follow: false, phase: cell?.phase, old: false });
+  const [catalogue, setCatalogue] = useState({ snapshot, onHand, follow: false, phase: cell?.phase, old: false,
+    sent: undefined as number | undefined, saved: undefined as number | undefined });
   const input = useRef<TextInput>(null), cancelling = useRef(false);
   const typed = useRef(false), told = useRef(false);
   const snapshotText = String(stock?.quantity ?? '');
@@ -40,25 +42,32 @@ export function EditableStockCount({ row, edit, readOnly, offline }: {
   useSelectOnOpen(input, cell?.phase, text, snapshotText);
   if (snapshot !== catalogue.snapshot) {
     // Only a read can show the row's reserved units to be old: after the till's own save the row is just behind.
-    const old = catalogue.phase === 'saving' ? catalogue.old && onHand === catalogue.onHand : onHand !== stock?.quantity;
-    setCatalogue({ snapshot, onHand, follow: false, phase: cell?.phase, old });
+    const unsaved = [cell?.notice, ...(cell?.earlierNotices ?? [])].some(said => said?.field === 'stockOnHand');
+    const saved = unsaved ? catalogue.saved : catalogue.sent ?? catalogue.saved;
+    const next = { ...catalogue, snapshot, follow: false, phase: cell?.phase, sent: undefined };
+    if (!stock) setCatalogue(next);
+    else if (stock.quantity === saved && onHand === catalogue.onHand) setCatalogue({ ...next, saved });
+    else setCatalogue({ ...next, onHand, saved: undefined, old: onHand !== stock.quantity });
   } else if (stock && !catalogue.follow && onHand !== catalogue.onHand) {
-    setCatalogue({ ...catalogue, onHand, follow: onHand !== stock.quantity, old: false });
-  } else if (cell?.phase !== catalogue.phase) setCatalogue({ ...catalogue, phase: cell?.phase });
+    setCatalogue({ ...catalogue, onHand, follow: onHand !== stock.quantity, old: false, sent: undefined, saved: undefined });
+  } else if (cell?.phase !== catalogue.phase) setCatalogue({ ...catalogue, phase: cell?.phase, sent: cell?.phase === 'saving' ? catalogue.sent : undefined });
   const held = catalogue.old ? 0 : reserved;
   const changed = (now: string) =>
     setError(`The count changed to ${now} while this field was open. Press the field to read it again.`);
   const commit = (before?: number) => {
     if (!target || cell?.phase !== 'open' || !stock) return;
     const count = Number(text);
-    if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(count)) setError('Enter a whole number of 0 or more.');
+    if (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(count)) setError(NOT_WHOLE);
     else if (before !== undefined && stock.quantity !== null && count !== stock.quantity && (count === before || (reserved > 0 && !told.current))) {
       if (held) setError(`${stock.quantity - count === held ? `${count.toLocaleString()} is what can still be sold: ` : ''}${are(stock.quantity)} in stock and ${
         are(held, ' of them')} reserved. Press the field again to enter the number in stock.`);
       else changed(stock.quantity.toLocaleString());
     }
     else if (count === stock.quantity && typed.current && catalogue.follow) changed(onHand.toLocaleString());
-    else edit.commit(target, 'stockOnHand', count);
+    else {
+      if (count !== stock.quantity) setCatalogue(now => ({ ...now, onHand, sent: count }));
+      edit.commit(target, 'stockOnHand', count);
+    }
   };
   const problem = error ?? (unread ? 'Could not read this count from the store. Nothing was saved.' : undefined);
   const alert = problem ? <Text role="alert" className="text-center text-xs text-destructive" testID={`product-edit-stock-error-${id}`}>{problem}</Text> : null;
@@ -76,8 +85,8 @@ export function EditableStockCount({ row, edit, readOnly, offline }: {
       text={showText ? text : String(resting ?? '')} rest={showText ? text : restText} busy={cell.phase !== 'open'}
       className="w-full min-w-0 items-center rounded-md bg-background px-0 text-center"
       onOpen={() => {
-        // A shown error has told the cashier the store's count, so typing over it is meant.
-        if (!entry.draft) told.current = !!error;
+        // An error that names the store's count has told the cashier, so typing over it is meant.
+        if (!entry.draft && error !== NOT_WHOLE) told.current = !!error;
         entry.open(Number(error ? snapshotText : showText ? text : resting));
         setFocused(true); setUnread(false);
         edit.open(target, 'stockOnHand');
