@@ -1,0 +1,54 @@
+import { addE2E1, adminToken, backend, completeSale, inventoryLevel, openArea, placeWebOrder, signIn, test } from './helpers';
+import { mkdirSync } from 'node:fs';
+const OUT = 'test-results/shots';
+mkdirSync(OUT, { recursive: true });
+
+test('web orders beside a till sale', async ({ page }) => {
+  test.setTimeout(240_000);
+  const token = await adminToken();
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const call = async (path: string, body?: unknown) => {
+    const r = await fetch(`${backend}${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
+    console.log('PROBE', path.slice(0, 90), r.status, r.ok ? '' : (await r.clone().text()).slice(0, 200));
+    return r.json();
+  };
+  const { locationId } = await inventoryLevel(token, 'E2E-3');
+  const waiting = await placeWebOrder(token, 'E2E-3');
+  const delivered = await placeWebOrder(token, 'E2E-3');
+  const partly = await placeWebOrder(token, 'E2E-3', 2);
+  const fulfil = async (id: string, quantity: number) => {
+    const { order } = await call(`/admin/orders/${id}?fields=id,items.id`);
+    const done = await call(`/admin/orders/${id}/fulfillments?fields=id,fulfillments.id`, { location_id: locationId, items: [{ id: order.items[0].id, quantity }] });
+    return done.order?.fulfillments?.[0]?.id as string;
+  };
+  const f = await fulfil(delivered.id, 1);
+  await call(`/admin/orders/${delivered.id}/fulfillments/${f}/mark-as-delivered`, {});
+  await fulfil(partly.id, 1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page);
+  await addE2E1(page);
+  await page.getByTestId('cart-checkout').click();
+  await page.getByTestId('tender-quick-exact').click();
+  await page.getByTestId('tender-take').click();
+  await completeSale(page);
+  await page.getByTestId('new-sale-tab').click({ timeout: 4000 }).catch(() => {});
+  await page.getByRole('button', { name: 'New sale' }).first().click({ timeout: 4000 }).catch(() => {});
+  await openArea(page, 'Orders');
+  await page.waitForTimeout(3000);
+  await page.screenshot({ path: `${OUT}/1-list-1280.png` });
+  for (const t of await page.locator('[data-testid$="-fulfilment"]').allTextContents()) console.log('PROBE line', t);
+  for (const t of await page.locator('[data-testid$="-status"]').allTextContents()) console.log('PROBE status', t);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${OUT}/2-list-390.png` });
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: `${OUT}/3-list-768.png` });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(600);
+  await page.locator('[data-testid$="-fulfilment"]').first().click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/4-sheet.png` });
+  console.log('PROBE sheet', await page.getByTestId('order-detail-shipping').textContent({ timeout: 3000 }).catch(() => 'none'));
+  void waiting;
+});
