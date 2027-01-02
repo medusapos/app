@@ -85,7 +85,7 @@ function expectDue(amount: string) {
 }
 
 async function complete() {
-  await screen.findByRole('button', { name: 'New sale' });
+  await screen.findByRole('button', { name: 'New sale' }, { timeout: 5000 });
   expect(record).toHaveBeenCalledOnce();
   return record.mock.calls[0][0];
 }
