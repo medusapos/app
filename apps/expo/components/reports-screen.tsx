@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { AppText as Text } from '../components/app-text';
 import { Redirect, router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
-import { Button, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
+import { Button, I18nProvider, PrinterIcon, ReceiptSheet, SalesCards, SalesFiltersBar, SalesHero, type SalesFilters } from '@tallyui/components';
 import { formatMoney } from '@tallyui/core';
 import { comparisonRange, presetRange, watchFresh, type PosOrder } from '@tallyui/pos';
 import { AreaAccountButton, FrameMenuButton, useFrameAccount, useFrameMenu } from '../components/app-frame';
@@ -39,6 +39,9 @@ const REFUNDS_FAILED_NOTE = "Refunds couldn't be read from the store, so the Ref
 const REFUNDS_READING_NOTE = 'Refunds were still being read from the store, so the Refunded figure may be short.';
 // v2's reports/panels/use-print-waiting.ts (reports.print_waiting_refunds).
 const PRINT_WAITING_REFUNDS = 'Still loading refunds for this range';
+
+// Reports counts this till's sales only, so the register filter's "all" choice names it (as reportScope does).
+const FILTERS_BAR_RESOURCES = { en: { 'filters_bar.all_registers': 'This till' } };
 
 // ADR 0009: the app uses phone layout below 600 px.
 const PHONE_BREAKPOINT = 600;
@@ -241,7 +244,7 @@ export default function ReportsScreen() {
       {view === 'closures' || currency === null ? null : orders === null ? <Text testID="reports-loading">Loading…</Text>
         : ctx && summary ? <>
           <View testID="sales-room" className="gap-4">
-            <SalesFiltersBar filters={filters} onFiltersChange={(next) => {
+            <I18nProvider locale="en" resources={FILTERS_BAR_RESOURCES}><SalesFiltersBar filters={filters} onFiltersChange={(next) => {
               if (next.preset !== filters.preset || next.range.from !== filters.range.from || next.range.to !== filters.range.to
                 || next.status !== filters.status || next.registerId !== filters.registerId || next.cashierId !== filters.cashierId) setLeftOutOrders(new Set());
               setFilters(next);
@@ -272,7 +275,7 @@ export default function ReportsScreen() {
                 }}>
                 <View testID="reports-print-summary-icon" className="text-foreground"><PrinterIcon size={18} /></View>
                 {width >= PHONE_BREAKPOINT ? <Text className="text-foreground">Print summary</Text> : null}
-              </Button> : null} />
+              </Button> : null} /></I18nProvider>
             <SalesHero figures={summary.figures} filters={filters} onFiltersChange={setFilters} currency={currency} chartMode={chartMode} onChartModeChange={setChartMode} />
             {otherCurrencies.length > 0 ? <View testID="reports-cards-currency" className="flex-row items-center gap-2">
               <Text className="text-sm text-muted-foreground">Currency</Text>

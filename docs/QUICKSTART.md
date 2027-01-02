@@ -1,14 +1,15 @@
 # MedusaPOS tester quick-start
 
-MedusaPOS is a browser point of sale for your Medusa store. The MVP supports
-cash sales and payments taken on a separate card terminal, recorded as external
-payments. It includes offline selling: every sale lands in your Medusa store
-exactly once, paid and with stock decremented, when it syncs successfully.
-The POS does not charge cards itself.
+MedusaPOS is a browser point of sale for your Medusa store. It takes cash, and
+records card payments you take on a separate terminal. It can also charge cards
+on a Stripe reader once you set one up: see
+[Card readers](../packages/medusa-plugin/README.md#card-readers). You can keep
+selling offline: every sale lands in your Medusa store exactly once, paid and
+with stock decremented, when it syncs successfully.
 
 ## What you need
 
-- A Medusa 2.21 store and access to its configuration.
+- A Medusa 2.21.0 store and access to its configuration.
 - An admin user's email and password, without multi-factor authentication (MFA).
 - An HTTPS backend URL. For local testing, `http://localhost:9100` or
   `http://127.0.0.1:9100` also works; use your store's port. Chrome then asks
@@ -26,8 +27,13 @@ The POS does not charge cards itself.
 In your Medusa store's directory, run:
 
 ```sh
-npm install https://github.com/medusapos/app/releases/download/v0.2.0/medusapos-medusa-plugin-0.2.3.tgz
+npm install @medusapos/medusa-plugin
 ```
+
+This installs the newest version. The hosted app always runs the latest build,
+and with a plugin that is too old it says "Update required" instead of opening
+the till. Run the same command to update, then `npx medusa db:migrate`, and
+restart the backend.
 
 Add this entry to the `plugins` list in `medusa-config.ts`, keeping any existing
 plugins:
@@ -111,7 +117,7 @@ creates its `locking` table.
       "POS cashier" and "POS manager", and is safe to run again. A POS
       cashier can sell, and add and edit a customer: email, name, phone,
       company and addresses. A POS manager can do everything a POS cashier
-      can, and will also approve a cash count that's off once approval ships.
+      can, and can also approve a cash count that's off.
 
       Before you go back to an older plugin version, take `customer:update`,
       `customer_address:create` and `customer_address:update` away from both
@@ -153,12 +159,18 @@ publishable key, you're asked to choose them first — see the
 [tester guide](testers.md#set-up-this-till). Let the catalogue load while
 you are online before selling offline.
 
+## Open the register
+
+Tap the register's state under the header, choose a register and open it with
+the cash in the drawer. You can browse and fill the cart before that, but you
+can't take a payment.
+
 ## Make a sale
 
 Scan a barcode or search for a product, add items and check the quantities.
-Choose **Cash** or **Card terminal**. For a card sale, take the payment on
-your separate terminal; the POS records that external payment. Complete the
-sale, then view the receipt and print it if needed.
+Go to payment and choose **Cash** or **Card terminal**. For **Card terminal**,
+take the payment on your separate terminal; the POS records that external
+payment. Complete the sale, then view the receipt and print it if needed.
 
 Before paying, you can add a discount to a line or the whole order, as a
 percentage or a fixed amount. The cart and receipt show each discount and
@@ -174,10 +186,19 @@ means an order was rejected or has a warning, such as stock being short.
 Read the order's details: a warning can accompany a successfully synced sale,
 while a rejected order needs investigation.
 
-## Known MVP limits
+## Close the register
 
-- A product deleted in Medusa stays in the POS catalogue until you sign out
-  and back in. Signing out clears the local catalogue.
+At the end of the day, open the register's panel and choose **Close register**.
+Count the cash in the drawer; the till shows what it expected and the
+difference. If that difference is too large, a manager has to approve it. See
+[What changed since your last round](testers.md#what-changed-since-your-last-round)
+in the tester guide for each step.
+
+## Known limits
+
+- A product deleted in Medusa leaves the POS catalogue when you press
+  the sync arrow on Products, when the app starts, or within 24 hours while it
+  stays open.
 - Medusa keeps line tax unrounded, so its reports can differ from receipts by
   fractions of a cent. The payment always equals the POS total.
 - Use one stock location per sales channel. With several locations, Medusa
