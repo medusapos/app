@@ -157,6 +157,18 @@ export function orderNoteCell(row: OrdersRow, notes: ReadonlyMap<string, string 
   return own || (storeId === undefined ? '—' : '');
 }
 
+// Medusa Admin's own words.
+const FULFILMENT_TEXT = new Map([
+  ['not_fulfilled', 'Not fulfilled'], ['partially_fulfilled', 'Partially fulfilled'], ['fulfilled', 'Fulfilled'],
+  ['partially_shipped', 'Partially shipped'], ['shipped', 'Shipped'],
+  ['partially_delivered', 'Partially delivered'], ['delivered', 'Delivered'], ['canceled', 'Fulfilment canceled'],
+]);
+
+/** How far a web order's fulfilment is; undefined for a till sale, a canceled order, or a status not read or not known. */
+export function orderFulfilmentText(order: StoreOrder, status: string | null | undefined): string | undefined {
+  return order.clientOrderId || order.status === 'canceled' || !status ? undefined : FULFILMENT_TEXT.get(status);
+}
+
 // The date a row shows: the till's sale when it was made, a store order when it was placed.
 export const orderRowDate = (row: OrdersRow): string => row.kind === 'local' ? row.order.createdAt : row.order.placedAt;
 const localDay = (date: Date) =>

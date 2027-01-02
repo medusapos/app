@@ -105,7 +105,7 @@ const NO_KINDS: ReadonlyMap<string, readonly PaymentMethodKind[] | null> = new M
 const NO_NOTES: ReadonlyMap<string, string | null> = new Map();
 const NO_TENDERED: ReadonlyMap<string, StoreOrderTenderedChange | null> = new Map();
 const NO_THUMBNAILS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
-const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS });
+const noRowDetails = (context: SyncContext) => ({ context, byId: NO_BILLING, addresses: NO_ADDRESSES, editable: NO_EDITABLE, kinds: NO_KINDS, notes: NO_NOTES, phones: NO_NOTES, modified: NO_NOTES, paid: NO_NOTES, shipping: NO_BILLING, registers: NO_BILLING, cashiers: NO_NOTES, tendered: NO_TENDERED, thumbnails: NO_THUMBNAILS, fulfilments: NO_NOTES });
 // `applied`: the last read each order's details came from. `noteSaved`: the last read sent before the order's note was saved.
 const rowDetailReads = (context: SyncContext) =>
   ({ context, live: true, sent: 0, applied: new Map<string, number>(), noteSaved: new Map<string, number>() });
@@ -185,7 +185,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     const reads = billingReads.current;
     const sent = ++reads.sent;
     // The rows never wait for it; only a refused session is acted on, any other failure leaves the cells empty.
-    loadOrderRowDetails(reads.context, ids).then(({ addresses, billing: found, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails }) => {
+    loadOrderRowDetails(reads.context, ids).then(({ addresses, billing: found, editable, kinds, notes, phones, modified, paid, shipping, registers, cashiers, tendered, thumbnails, fulfilments }) => {
       const fresh = [...found].filter(([id]) => reads.live && (reads.applied.get(id) ?? 0) < sent);
       if (fresh.length === 0) return;
       for (const [id] of fresh) reads.applied.set(id, sent);
@@ -240,6 +240,10 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
         thumbnails: new Map([
           ...[...(before.context === reads.context ? before.thumbnails : [])].filter(([id]) => !freshIds.has(id)),
           ...[...thumbnails].filter(([id]) => freshIds.has(id)),
+        ]),
+        fulfilments: new Map([
+          ...[...(before.context === reads.context ? before.fulfilments : [])].filter(([id]) => !freshIds.has(id)),
+          ...[...fulfilments].filter(([id]) => freshIds.has(id)),
         ]),
         byId: new Map([...(before.context === reads.context ? before.byId : []), ...fresh]) }));
     }, (error: unknown) => {
@@ -423,6 +427,7 @@ export function useStoreOrders(session: Session, search: string, filters: OrderF
     cashiers: billing.context === context ? billing.cashiers : NO_NOTES,
     tendered: billing.context === context ? billing.tendered : NO_TENDERED,
     thumbnails: billing.context === context ? billing.thumbnails : NO_THUMBNAILS,
+    fulfilments: billing.context === context ? billing.fulfilments : NO_NOTES,
   };
 }
 

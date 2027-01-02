@@ -280,11 +280,18 @@ describe('loadOrderRowDetails', () => {
     ]);
   });
 
+  it('reads the fulfilment status, null when it is missing or not a string', async () => {
+    const orders = [{ id: 'sent', fulfillment_status: 'shipped' }, { id: 'missing' }, { id: 'null', fulfillment_status: null }, { id: 'number', fulfillment_status: 5 }];
+    const { context } = contextWith(json({ orders }));
+    const { fulfilments } = await loadOrderRowDetails(context, [...orders.map(order => order.id), 'unanswered']);
+    expect([...fulfilments]).toEqual([['sent', 'shipped'], ['missing', null], ['null', null], ['number', null]]);
+  });
+
   it('sends nothing for no ids', async () => {
     const { fetch, context } = contextWith(json({ orders: [] }));
     expect(await loadOrderRowDetails(context, [])).toEqual({ billing: new Map(), kinds: new Map(), notes: new Map(), cashiers: new Map(),
       addresses: new Map(), phones: new Map(), modified: new Map(), paid: new Map(), shipping: new Map(), registers: new Map(), tendered: new Map(),
-      thumbnails: new Map(), editable: new Map() });
+      thumbnails: new Map(), editable: new Map(), fulfilments: new Map() });
     expect(fetch).not.toHaveBeenCalled();
   });
 

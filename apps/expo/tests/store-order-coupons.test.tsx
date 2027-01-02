@@ -24,10 +24,10 @@ const order = (coupons: StoreOrder['coupons'] = []): StoreOrder => ({
   discountMinor: 100, discountTaxMinor: 0, coupons, shipping: [], totalMinor: 1100, payments: [{ method: 'cash', amountMinor: 1100 }],
 });
 
-function renderSheet(pluginContract: number, storeOrder: StoreOrder) {
+function renderSheet(pluginContract: number, storeOrder: StoreOrder, fulfilment?: string) {
   sessionState.session = { baseUrl: 'https://store.test', email: 'a@store.test', token: 't',
     capabilities: { orderCreate: 1, pluginContract } as ServerCapabilities };
-  render(<><StoreOrderDetailSheet order={storeOrder} onClose={vi.fn()} formatDate={(iso) => iso} /><PortalHost /></>);
+  render(<><StoreOrderDetailSheet order={storeOrder} fulfilment={fulfilment} onClose={vi.fn()} formatDate={(iso) => iso} /><PortalHost /></>);
   return within(screen.getByTestId('store-order-detail-sheet'));
 }
 
@@ -51,5 +51,19 @@ describe("a store order's Discount chip reads the order's coupons (TallyUI#1674)
   it('shows a single coupon on contract 2', () => {
     const sheet = renderSheet(2, order([{ code: 'OWN10', discountMinor: 100, discountTaxMinor: 0 }]));
     expect(sheet.getByText('OWN10')).toBeTruthy();
+  });
+});
+
+describe('the Shipping row says how far a web order is', () => {
+  const shipped = (name: string, extra: Partial<StoreOrder> = {}): StoreOrder =>
+    ({ ...order(), shipping: [{ name, totalMinor: 500, taxMinor: 0 }], totalMinor: 1600, ...extra });
+  it.each([
+    ['after the method', shipped('Courier'), 'delivered', 'Shipping· Courier · Delivered€5.00'],
+    ['alone without a method name', shipped(''), 'not_fulfilled', 'Shipping· Not fulfilled€5.00'],
+    ['not before it is read', shipped('Courier'), undefined, 'Shipping· Courier€5.00'],
+    ['not on a till sale', shipped('Courier', { clientOrderId: 'sale1' }), 'not_fulfilled', 'Shipping· Courier€5.00'],
+    ['not on a canceled order', shipped('Courier', { status: 'canceled' }), 'not_fulfilled', 'Shipping· Courier€5.00'],
+  ])('%s', (_name, storeOrder, status, text) => {
+    expect(renderSheet(22, storeOrder, status).getByTestId('order-detail-shipping').textContent).toBe(text);
   });
 });

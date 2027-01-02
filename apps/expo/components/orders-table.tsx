@@ -12,7 +12,7 @@ import { DEFAULT_ORDER_COLUMNS, DEFAULT_ORDER_COLUMN_ORDER, ORDER_COLUMNS, type 
 import { orderStatusBadge } from '../lib/order-detail';
 import { GUEST_CUSTOMER, MEDUSA_ORDER_STATUS_OPTIONS, orderRowFilterStatus } from '../lib/order-filters';
 import { isOrderSortField, type OrderSort } from '../lib/order-sort';
-import { groupOrderRowsByDay, orderBillingCell, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRegisterId, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
+import { groupOrderRowsByDay, orderBillingCell, orderFulfilmentText, orderNoteCell, orderRefundedCell, orderRegisterCell, orderRegisterId, orderRowDate, orderShippingCell, ordersTableCells, storeOrderSoldTotalMinor, storeOrderTableCells } from '../lib/orders-table';
 import type { OrdersRow } from '../lib/store-orders';
 import { reopensWithoutCoupons, retriesReopen, tillReopenable, tillReopenText, type TillReopenFailure } from '../lib/till-reopen';
 import { NoteIcon } from './cart-note';
@@ -77,7 +77,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   registers = NO_BILLING, registerLabel = (id) => id,
   paymentKinds,
   columns = DEFAULT_ORDER_COLUMNS, order = DEFAULT_ORDER_COLUMN_ORDER, fill, stickyHeader, sort, onSortChange,
-  billing = NO_BILLING, notes = NO_NOTES, modified, paid, shipping = NO_BILLING, cashiers, days, emptyState }: {
+  billing = NO_BILLING, notes = NO_NOTES, modified, paid, shipping = NO_BILLING, cashiers, fulfilments, days, emptyState }: {
   emptyState?: ReactNode;
   loadingLabel?: string;
   fill?: boolean;
@@ -92,6 +92,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
   shipping?: ReadonlyMap<string, string | null>;
   registers?: ReadonlyMap<string, string | null>; registerLabel?: (id: string) => string;
   cashiers?: ReadonlyMap<string, string | null>;
+  fulfilments?: ReadonlyMap<string, string | null>;
   paymentKinds?: ReadonlyMap<string, readonly PaymentMethodKind[] | null>;
   cashierNames?: Readonly<Record<string, string>>;
   onOpen: (id: string) => void; onOpenStore?: (order: StoreOrder) => void;
@@ -214,7 +215,9 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       onPress={(event) => { event.stopPropagation?.(); onFilterStatus(status); }}>
       {badge}
     </Pressable> : badge;
-    return { row, cells, statusBadge, notices: (onRetry || onReopen || onResume) && item.kind === 'local' ? item.order : null,
+    const fulfilmentText = item.kind === 'store' ? orderFulfilmentText(item.order, fulfilments?.get(item.order.id)) : undefined;
+    const fulfilment = fulfilmentText ? <Text testID={`${row}-fulfilment`} numberOfLines={1} className="text-xs text-muted-foreground">{fulfilmentText}</Text> : null;
+    return { row, cells, statusBadge, fulfilment, notices: (onRetry || onReopen || onResume) && item.kind === 'local' ? item.order : null,
       ref: (node: View | null) => {
         if (node) rowNodes.current.set(item.key, node);
         else rowNodes.current.delete(item.key);
@@ -280,7 +283,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
       <Text accessibilityRole="header" className="text-xs font-medium uppercase text-muted-foreground">{dayLabel(group)}</Text>
     </View> : null}
     {group.rows.map((item) => {
-      const { row, cells, statusBadge, notices, open, ref } = line(item);
+      const { row, cells, statusBadge, fulfilment, notices, open, ref } = line(item);
       const note = orderNoteCell(item, notes);
       const refunded = orderRefundedCell(item);
       const focused = keys?.focusId === item.key;
@@ -310,6 +313,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 {cells.payment !== '—' ? <Text testID={`${row}-payment`} numberOfLines={1} className="min-w-0 shrink text-sm text-muted-foreground">{`\u00a0· ${cells.payment}`}</Text> : null}
               </View>
             </View>
+            {fulfilment}
           </ListRow>
         </View>
         {notices ? <View testID={`${row}-notices`} className="gap-1 border-b border-border px-3 pb-3">
@@ -363,7 +367,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
             {dayLabel(group)}</Text></TableCell>
         </TableRow> : null}
         {group.rows.map((item) => {
-        const { row, cells, statusBadge, notices, open, ref } = line(item);
+        const { row, cells, statusBadge, fulfilment, notices, open, ref } = line(item);
         const muted = (value: string) => value === '—' ? 'text-muted-foreground' : 'text-foreground';
         const cellText = (value: string) => value || (onRetry ? '—' : '');
         const address = orderBillingCell(item, billing);
@@ -380,7 +384,7 @@ export function OrdersTable({ orders, rows, testID, rowTestID = `${testID}-row`,
                 onFocus: () => keys.focusFrom(item.key), ref })}
               className={`min-h-row flex-1 flex-row${focused && keys?.ring ? ' web:outline-2 web:outline-primary web:-outline-offset-2' : ''}${chevronOpens ? '' : ' active:bg-accent'} web:hover:bg-accent`}>
               {widths.cells((id) => { switch (id) {
-              case 'status': return <TableCell key={id} testID={`${row}-status`} className={cellClass(id)}>{statusBadge}</TableCell>;
+              case 'status': return <TableCell key={id} testID={`${row}-status`} className={cellClass(id)}>{statusBadge}{fulfilment}</TableCell>;
               // v2's Order column shows a store order's bare number; labels, phone rows and till references keep the "#".
               case 'number': return <TableCell key={id} testID={`${row}-number`} className={cellClass(id)}><Text className="text-foreground">{cells.number.replace(/^#/, '')}</Text></TableCell>;
               case 'customer': return <TableCell key={id} testID={`${row}-customer`} className={cellClass(id)}>
