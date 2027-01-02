@@ -402,7 +402,7 @@ test('a 3.2.x till (pos_orders v7) upgrades to 3.3.0 (v8): sales, split payments
   }
 });
 
-test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.64.0 with pos_orders moving to schema v39, register_sessions to v4 and its documents unchanged but for null count_note, opening count, opening clock and closed_without fields on each session: sales, split payments, register history, a parked draft and queued register commands survive, and pending sales sync once', async ({ context }) => {
+test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.65.0 with pos_orders moving to schema v40, register_sessions to v4 and its documents unchanged but for null count_note, opening count, opening clock and closed_without fields on each session: sales, split payments, register history, a parked draft and queued register commands survive, and pending sales sync once', async ({ context }) => {
   test.setTimeout(15 * 60_000);
   const releasedRef = JSON.parse(readFileSync(resolve(released, 'BUILD_REF.json'), 'utf8'));
   test.skip(TALLYUI_32X_BASES.includes(releasedRef.commit), '3.2.x bases use the pos_orders v7 to v8 carry-over test.');
@@ -536,7 +536,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.64.0 with pos
     await server.stop();
     server = serve(current);
     await server.ready();
-    await test.step('C: TallyUI 6.64.0 moves pos_orders to schema v39, register_sessions to v4, and whole documents equal released documents but for six null session fields', async () => {
+    await test.step('C: TallyUI 6.65.0 moves pos_orders to schema v40, register_sessions to v4, and whole documents equal released documents but for six null session fields', async () => {
       const page = await context.newPage();
       const NEW = await dump(page);
       await closeGated(page);
@@ -548,7 +548,7 @@ test('a v0.2.0-or-later till (TallyUI 3.8.x) upgrades to TallyUI 6.64.0 with pos
       // The app's printer_profiles collection (#472, Settings › Printing) is new to the current build, stored at v1 (TallyUI 6.58.0).
       // #559's pos_refunds is new since the released build, stored at v3 (TallyUI 6.0.0's addPosRefundCollection).
       // #852's request_metrics (device-local request counts for Health › Performance) is new since the released build, stored at v0.
-      expect(NEW.stored).toStrictEqual([...OLD.stored.map(entry => entry.name === 'pos_orders' ? { ...entry, version: 39 }
+      expect(NEW.stored).toStrictEqual([...OLD.stored.map(entry => entry.name === 'pos_orders' ? { ...entry, version: 40 }
         : entry.name === 'register_sessions' ? { ...entry, version: 4 } : entry), { name: 'pos_refunds', version: 3 }, { name: 'printer_profiles', version: 1 }, { name: 'request_metrics', version: 0 }]
         .sort((a, b) => a.name.localeCompare(b.name)));
       expect(OLD.docs.register_sessions.filter(session => 'count_note' in session)).toStrictEqual([]);
