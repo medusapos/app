@@ -5,6 +5,7 @@ import { ContainerRegistrationKeys, parseCorsOrigins } from '@medusajs/framework
 import cors from 'cors'
 import { json } from 'express'
 import { terminalWebhookGuard } from '../modules/tally-terminal/webhook-guard'
+import type { PosRoute } from '../policies/define'
 import { limitPosRoleBody, requirePosRolePermission } from '../policies/pos-role-permission'
 import { TALLY_POS_USE } from '../policies/tally-pos'
 import { MAX_BODY_BYTES } from './tally/v1/commands/process'
@@ -41,7 +42,7 @@ const displayCors = (method: Verb, headers: string[]) => (req: MedusaRequest, re
   })(req, res, next)
 }
 // Every display entry names its methods, so its matcher is exact, never a prefix of another route.
-const tillDisplayRoute = (matcher: string, method: Verb, bodyParser?: { sizeLimit: string }): MiddlewareRoute[] => [
+const tillDisplayRoute = (matcher: string, method: Verb, bodyParser?: { sizeLimit: string }): PosRoute[] => [
   { matcher, methods: [method, 'OPTIONS'], middlewares: [displayCors(method, ['Authorization', 'X-Tally-Device-Id', 'X-Tally-Device-Key'])] },
   { matcher, methods: [method], ...(bodyParser ? { bodyParser } : {}), middlewares: [authenticate('user', ['bearer', 'session'])] },
   { matcher, methods: [method], policies: [TALLY_POS_USE] },
@@ -118,7 +119,7 @@ const posRoleRoutes: MiddlewareRoute[] = [
   posRoleRoute('POST', '/admin/workflows-executions/:workflow_id/steps/failure', 'workflow_execution:update'),
 ]
 
-export default defineMiddlewares({
+export default defineMiddlewares<PosRoute>({
   routes: [
     { matcher: '/admin/tally/terminal', methods: ['GET'], policies: [{ resource: 'store', operation: 'read' }] },
     { matcher: '/admin/tally/terminal', methods: ['PUT', 'DELETE'], policies: [{ resource: 'store', operation: 'update' }] },

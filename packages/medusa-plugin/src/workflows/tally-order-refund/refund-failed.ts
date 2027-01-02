@@ -169,7 +169,7 @@ export async function refundFailed(container: MedusaContainer, commandId: string
       const op = key === 'transaction_total' ? MathBN.add : MathBN.sub
       const total = new BigNumber(op(totals[`raw_${key}`]?.value ?? totals[key], amount))
       totals[key] = total.toJSON()
-      totals[`raw_${key}`] = { ...total.raw, value: trimZeros(total.raw.value) }
+      totals[`raw_${key}`] = { ...total.raw, value: trimZeros(String(total.raw!.value)) }
     }
     await trx('order_summary').where({ id: summary.id }).update({ totals })
     entry.failedAt = now.toISOString()

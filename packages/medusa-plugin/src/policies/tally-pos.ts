@@ -1,4 +1,4 @@
-import { definePolicies } from '@medusajs/framework/utils'
+import { definePolicies } from './define'
 
 export const TallyPosPolicies = definePolicies([
   {

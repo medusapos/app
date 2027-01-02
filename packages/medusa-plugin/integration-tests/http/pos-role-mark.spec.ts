@@ -50,6 +50,7 @@ medusaIntegrationTestRunner({
       const policies = await rbac().listRbacPolicies({ key: keys })
       expect(policies).toHaveLength(keys.length)
       await rbac().createRbacRolePolicies(policies.map(policy => ({ role_id: created.id, policy_id: policy.id })))
+      // @ts-ignore This file waits for the roles step (not-yet.json); Medusa 2.25 types no longer name this method.
       if (parents.length) await rbac().createRbacRoleParents(parents.map(parent_id => ({ role_id: created.id, parent_id })))
       return created.id
     }

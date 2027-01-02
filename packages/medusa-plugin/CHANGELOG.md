@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### For Medusa 2.25
+
+- **This version of the plugin is for Medusa 2.25 (from 2.25.9) and Node 22.22 or newer.** It isn't published. For Medusa 2.21 use the plugin from `main`.
+- **Not ready yet:** the "POS cashier" and "POS manager" roles, returns made or received in Medusa Admin, and the repair of some card refunds.
+- **The backend doesn't start where Medusa's roles are on.** The message says why.
+
 ### Upgrading from 0.9.0
 
 In this order:

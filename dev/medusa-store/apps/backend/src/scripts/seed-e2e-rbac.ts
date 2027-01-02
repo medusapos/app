@@ -15,7 +15,7 @@ export default async function seedE2eRbac({ container }: ExecArgs) {
   const rbac = container.resolve(Modules.RBAC)
   const auth = container.resolve(Modules.AUTH)
   for (const { email, password, role } of USERS) {
-    const roles = role ? (await rbac.listRbacRoles({ name: role })).map(({ id }) => id) : []
+    const roles = role ? (await rbac.listRbacRoles({ name: role })).map(({ id }) => ({ role_id: id })) : []
     if (role && !roles.length) throw new Error(`seed-e2e-rbac: no "${role}" role; run tally-pos-roles first`)
     const { result: [user] } = await createUsersWorkflow(container).run({ input: { users: [{ email, roles }] } })
     const { authIdentity, error } = await auth.register("emailpass", { body: { email, password } })

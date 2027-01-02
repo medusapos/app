@@ -17,3 +17,24 @@ if (process.env.TEST_TYPE === "integration:http") {
     if (!job.config.name.startsWith("tally-")) register.call(this, job)
   }
 }
+
+// Medusa's role module isn't part of this line's tests. Specs that give their login a role get no role and no role check; what
+// they test besides still runs. Tests about roles are named in not-yet.json.
+if (process.env.TEST_TYPE === "integration:http") {
+  const { Link } = require("@medusajs/framework/modules-sdk")
+  const { FeatureFlag } = require("@medusajs/framework/utils")
+  const { container } = require("@medusajs/framework")
+  const create = Link.prototype.create
+  Link.prototype.create = async function (link, context) {
+    const links = (Array.isArray(link) ? link : [link]).filter(entry => !(entry.user && entry.rbac))
+    return links.length ? create.call(this, links, context) : []
+  }
+  const setFlag = FeatureFlag.setFlag.bind(FeatureFlag)
+  FeatureFlag.setFlag = (key, value) => { if (key !== "rbac") setFlag(key, value) }
+  const some = async list => list.map((entry, n) => ({ ...entry, id: `no_roles_here_${n}` }))
+  container.register("rbac", { resolve: () => ({
+    listRbacRoles: () => some([{}]), createRbacRoles: some, createRbacRolePolicies: some,
+    listRbacPolicies: ({ key }) => some([].concat(key).map(key => ({ key }))),
+  }) })
+  require("./axios-errors.cjs")
+}

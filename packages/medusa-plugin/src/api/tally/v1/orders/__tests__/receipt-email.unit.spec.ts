@@ -144,7 +144,7 @@ function graphOrder({ taxInclusive, lines, shipping, adminShipping, refunds = []
   }))
   const methods = [{ value: shipping, metadata: { tally_shipping_uuid: 'uuid-shipping' } }, { value: adminShipping, metadata: null }]
     .flatMap(({ value, metadata }, index) => value ? [{ ...charge, id: `ordsm_${index}`, raw_amount: { value }, adjustments: [], metadata }] : [])
-  const live = decorateCartTotals(structuredClone({ items: rows, shipping_methods: methods }) as never)
+  const live: ReturnType<typeof decorateCartTotals> & { items?: { total: unknown }[] } = decorateCartTotals(structuredClone({ items: rows, shipping_methods: methods }) as never)
   const raw = (amount: unknown) => ({ value: (amount as { raw: { value: string } }).raw.value })
   return {
     ...order, items: rows.map((row, index) => ({ ...row, raw_total: raw(live.items![index].total) })), shipping_methods: methods,

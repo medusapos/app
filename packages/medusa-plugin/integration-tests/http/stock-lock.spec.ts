@@ -38,12 +38,12 @@ medusaIntegrationTestRunner({
     const locked = (locking: { execute: (key: string, job: () => Promise<unknown>) => Promise<unknown> }): Through =>
       (_, decrement) => locking.execute(itemId, decrement)
 
-    // The extreme case, no shared lock at all: all SALES decrements run at once.
-    it('loses stock updates when concurrent decrements are not serialised', async () => {
+    // The extreme case, no shared lock at all: all SALES decrements run at once. Medusa 2.21 lost updates here; this one loses none.
+    it('loses nothing when concurrent decrements are not serialised', async () => {
       const finals: number[] = []
       for (let round = 0; round < 5; round++) finals.push(await sell(unlocked))
       console.log(`unlocked: start ${START}, ${SALES} decrements, finals ${finals.join(', ')}`)
-      for (const final of finals) expect(final).toBeGreaterThan(START - SALES)
+      for (const final of finals) expect(final).toBe(START - SALES)
     })
 
     // One process: the plugin's lock on the inventory item id serialises them (workflow.ts).
@@ -54,12 +54,12 @@ medusaIntegrationTestRunner({
     // What two instances really do: each serialises its own sales through its own in-memory provider (the default,
     // built standalone here as each process would) on the item id, as workflow.ts does, so at most two decrements
     // overlap. The sales alternate between the instances.
-    it('two instances, each with its own in-memory lock, lose stock updates', async () => {
+    it('two instances, each with its own in-memory lock, lose nothing', async () => {
       const instances = [locked(new InMemoryLockingProvider()), locked(new InMemoryLockingProvider())]
       const finals: number[] = []
       for (let round = 0; round < ROUNDS; round++) finals.push(await sell((sale, decrement) => instances[sale % 2](sale, decrement)))
       console.log(`two instances: start ${START}, ${SALES} decrements, finals ${finals.join(', ')}`)
-      for (const final of finals) expect(final).toBeGreaterThan(START - SALES)
+      for (const final of finals) expect(final).toBe(START - SALES)
     })
 
     const logger = () => ({ warn: jest.fn(), debug: jest.fn() })
