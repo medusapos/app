@@ -1,0 +1,35 @@
+{
+ "kind": "plugin",
+ "sha": "e2653ea45c9a2254e64d394873d7eda44562b47f",
+ "tests": [
+  "integration-tests/http/refund-added-shipping.spec.ts"
+ ],
+ "mutations": [
+  {
+   "name": "h2336-worth-today",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit",
+   "replace": "? unit : unit"
+  },
+  {
+   "name": "h2336b-main-version-check",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "row.version !== last - rows.length + 1 + index",
+   "replace": "row.version !== index + 1 || rows.length !== last"
+  },
+  {
+   "name": "h2339c-as-sold-always",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "const asSold = versions.every(",
+   "replace": "const asSold = Math.random() >= 0 || versions.every("
+  },
+  {
+   "name": "h2339d-no-second-count",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/rounding-only.ts",
+   "find": "    if (back == null) return asSold ? roundingOnly(sale, true) : null\n",
+   "replace": "    if (back == null) return null\n"
+  }
+ ],
+ "suite": "http",
+ "perJob": 2
+}
