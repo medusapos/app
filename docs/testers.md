@@ -159,14 +159,15 @@ full-height view instead of showing products and the cart side by side:
   instead of adding anything.
 - Typing into a discount box is never read as a scan, so entering a discount
   value there is never mistaken for a barcode.
-- **Settings → Scanner** holds this till's minimum characters and average
+- **Settings → Barcode Scanning** holds this till's minimum characters and average
   time per key, for a scanner that types slower or codes shorter than the
   defaults expect. Its **Test scan here** field shows the last scan's
   average and whether it would count, against these same values, without
   going to Products or the cart to check. The minimum applies to the
   Products search box too: shorter text followed by Enter stays a search.
-- Camera scanning isn't available yet — see
-  [Known limitations](#known-limitations).
+- On a phone or tablet, or a computer with a camera, the camera button
+  beside the search box scans barcodes too. **Settings → Barcode Scanning →
+  Use camera** shows or hides it.
 
 ![The cart view showing "No product matches "ZZZ-NOPE"" after an unknown scan](testers/scan-miss.png)
 
@@ -283,9 +284,6 @@ Open **Orders** → **Needs attention** to see sales that need a look:
   are not live to the second; stock is reconciled on its own cadence — see
   the README's [Known limitations](../README.md#known-limitations) section
   for the full picture.
-- Camera scanning isn't available yet — use a USB or Bluetooth barcode
-  scanner set to type like a keyboard instead (see
-  [Scanning barcodes](#scanning-barcodes)).
 - If an order appears twice in **Orders**, report it; a fix is in this
   release.
 - If a sale stays "Waiting to sync" while you're online, reload the app and
