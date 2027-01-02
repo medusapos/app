@@ -104,7 +104,7 @@ export function ProductSettingsButton({ viewState, onViewStateChange, showOutOfS
               <Select value={{ value: sortField, label: SORT_LABELS[sortField] }} onValueChange={(option) => {
                 if (option) onViewStateChange({ ...viewState, sort: { field: option.value, dir: viewState.sort?.dir ?? 'asc' } });
               }}>
-                <SelectTrigger testID="product-settings-sort-field" accessibilityLabel="Sort By"><SelectValue placeholder="Sort By" /></SelectTrigger>
+                <SelectTrigger testID="product-settings-sort-field" accessibilityLabel="Sort By"><SelectValue placeholder="Sort By" className="text-foreground" /></SelectTrigger>
                 <SelectContent>
                   {PRODUCT_SORT_FIELDS.map((field) => <SelectItem key={field} testID={`product-settings-sort-field-${field}`} value={field} label={SORT_LABELS[field]}>
                     <Text>{SORT_LABELS[field]}</Text>

@@ -69,8 +69,9 @@ export const DEFAULT_APPROVAL_THRESHOLD_MINOR = 500
 // Contract 39 adds leftOut and latePayments on each GET /tally/v1/registers/{id}/closures row and on GET /tally/v1/closures/{id} (register 8)
 // Contract 40 adds unlisted on GET /tally/v1/closures/{id}: the session's sales, refunds and cash movements the closure did not count (#1986)
 // Contract 41 adds corrections on each corrected GET /tally/v1/registers/{id}/closures row, in the shape of GET /tally/v1/closures/{id}
+// Contract 42 adds GET /tally/v1/register-names: each till's device id with its newest name
 // `pluginVersion` (row 36) is informational and needs no bump.
-export const PLUGIN_CONTRACT = 41
+export const PLUGIN_CONTRACT = 42
 
 // Both src and .medusa/server are inside the package, so its self-reference resolves the root manifest.
 export const PLUGIN_VERSION: string | null = (() => {

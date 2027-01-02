@@ -66,7 +66,7 @@ medusaIntegrationTestRunner({
         '/tally/v1/promotions', '/tally/v1/permissions', '/tally/v1/stock-levels?variantId=x',
         '/tally/v1/terminal/readers', '/tally/v1/terminal/status?clientPaymentId=x&paymentIntentId=y',
         '/tally/v1/terminal/find?clientPaymentId=x',
-        '/tally/v1/refund-checks', '/tally/v1/orders/order_x/note',
+        '/tally/v1/refund-checks', '/tally/v1/orders/order_x/note', '/tally/v1/register-names',
       ]) {
         const response = await api.get(url, { headers, validateStatus: () => true })
         expect(response.status).toBe(403)
@@ -171,7 +171,7 @@ medusaIntegrationTestRunner({
       const headers = await loginWithRoles([role.id])
       const response = await api.get('/tally/v1/info', { headers })
       expect(response.status).toBe(200)
-      expect(response.data.pluginContract).toBe(41)
+      expect(response.data.pluginContract).toBe(42)
     })
 
     it.each([

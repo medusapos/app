@@ -584,9 +584,10 @@ describe('handoverSlipHtml', () => {
     const slip = handoverSlip(handoverInput);
     const page = parse(handoverSlipHtml(slip));
     expect(page.querySelector('main.handover-slip h2')?.textContent).toBe('Hand-over slip');
+    expect(page.querySelector('h2 + p')?.textContent).toBe('Drawer handed over · session continues');
     const rows = Array.from(page.querySelectorAll('tr'), (tr) => [tr.cells[0].textContent, tr.cells[1].textContent]);
     expect(rows).toEqual([['Register', 'Main register'], ['Opened', slip.document.closure.opened_at.datetime],
-      ['Opened by', 'Ben'], ['Handed over by', 'Ana'], ['Sales', '2 sales'],
+      ['Opened by', 'Ben'], ['Sales', '2 sales'],
       ['Opening float', slip.document.closure.breakdowns.opening_float.counted_display], ['Expected', slip.document.closure.tenders[0].expected_display]]);
     expect(page.querySelector('section.tender h3')?.textContent).toBe('Cash');
     expect(page.querySelector('.warning')).toBeNull();
@@ -612,7 +613,30 @@ describe('handoverSlipHtml', () => {
     const body = parse(handoverSlipHtml(slip)).body;
     expect(body.querySelector('b')).toBeNull();
     expect(body.querySelector('h1')?.textContent).toBe('<b>Shop</b>');
-    expect(body.textContent).toContain('<b>Ana</b>');
+    expect(body.querySelector('.signatures p')?.textContent).toBe('Handed over by: <b>Ana</b>');
+    expect(body.textContent?.split('<b>Ana</b>')).toHaveLength(2);
+  });
+
+  const signatures = (page: Document) => Array.from(page.querySelectorAll('.signatures p'), (line) => line.textContent);
+
+  it('has the lines to sign after the figures and warnings, and "Printed" last', () => {
+    const page = parse(handoverSlipHtml(handoverSlip({ ...handoverInput, outbox: {
+      sales: { ...handoverInput.outbox.sales, pending: 1 }, tillUpdates: { ...handoverInput.outbox.tillUpdates, pending: 3 } } })));
+    expect(signatures(page)).toEqual(['Handed over by: Ana', 'Taken over by']);
+    expect(Array.from(page.querySelector('main')!.children, (child) => child.className || child.localName))
+      .toEqual(['header', 'h2', 'note', 'rows', 'tender', 'warning', 'warning', 'signatures', 'footer']);
+  });
+
+  it.each(['', ' '])('leaves no colon when the cashier has no name (%j)', (name) => {
+    expect(signatures(parse(handoverSlipHtml(handoverSlip({ ...handoverInput, cashier: { name } })))))
+      .toEqual(['Handed over by', 'Taken over by']);
+  });
+
+  it.each([
+    ['X-report', () => xReportHtml(buildXReportDocument(session(), { ...context, expected: { cash: 1500 } }), 2)],
+    ['closing report', () => closureReportHtml(makeDocument())],
+  ])('leaves the %s without signatures or their style', (_name, html) => {
+    expect(html()).not.toMatch(/signatures|(Handed|Taken) over by/);
   });
 });
 

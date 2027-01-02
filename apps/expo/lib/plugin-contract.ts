@@ -64,6 +64,9 @@ export const RELEASE_APPROVAL_PLUGIN_CONTRACT = 37;
 // A web order's refund goes to its oldest live payment (#2190), so the till names that one alone (#2263). Not in the list
 // below: an older plugin only makes the till name every payment, which is no reason to call it out of date.
 export const OLDEST_PAYMENT_REFUND_PLUGIN_CONTRACT = 41;
+// GET /tally/v1/register-names: other tills' names in Orders. Not in the list below either: an older plugin only leaves
+// the short id, which is no reason to call it out of date.
+export const REGISTER_NAMES_PLUGIN_CONTRACT = 42;
 // the newest contract any feature here uses; Settings › Health calls a plugin below it out of date.
 // Add each new feature constant to this list.
 export const CURRENT_PLUGIN_CONTRACT = Math.max(

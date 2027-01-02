@@ -139,7 +139,7 @@ export function CartSettingsButton({ settings, save, reset, printing, phone = fa
         <Text>Sort items</Text>
         <Select value={{ value: settings.sortItems, label: SORT_ITEMS.find(([value]) => value === settings.sortItems)?.[1] ?? '' }}
           onValueChange={(option) => { if (option) save({ ...settings, sortItems: option.value as CartSortItems }); }}>
-          <SelectTrigger testID="cart-settings-sort-items" accessibilityLabel="Sort items"><SelectValue placeholder="Sort items" /></SelectTrigger>
+          <SelectTrigger testID="cart-settings-sort-items" accessibilityLabel="Sort items"><SelectValue placeholder="Sort items" className="text-foreground" /></SelectTrigger>
           <SelectContent>
             {SORT_ITEMS.map(([value, label]) => <SelectItem key={value} testID={`cart-settings-sort-${value}`} value={value} label={label}>
               <Text>{label}</Text>

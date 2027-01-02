@@ -827,6 +827,49 @@ describe('Orders Register chips', () => {
       .map(item => item.textContent)).toEqual(['This till', 'Till 123456']);
   });
 
+  describe("the store's till names", () => {
+    const nameReads = () => billingFetch.mock.calls.filter(([url]) => url.endsWith('/tally/v1/register-names'));
+    const answerNames = (answer: () => Response) => billingFetch.mockImplementation(async url =>
+      url.endsWith('/tally/v1/register-names') ? answer() : billingAnswer([other]));
+    const names = () => Response.json({ registers: [{ id: 'device-123456', name: 'Back counter' }] });
+    const useContract = (pluginContract: number) => {
+      sessionState.session = { ...sessionState.session!, capabilities: { orderCreate: 1, pluginContract } };
+    };
+
+    it('shows the name in the column and the filter, and reads again on return without losing it', async () => {
+      useContract(42);
+      answerNames(names);
+      const view = await mount();
+      expect(nameReads()).toHaveLength(1);
+      expect(cell('order_1', 'register')).toBe('Back counter');
+      fireEvent.click(screen.getByTestId('orders-row-order_1-register-chip'));
+      await settle();
+      expect(screen.getByTestId('order-filter-register').textContent).toBe('Back counter');
+      expect(nameReads()).toHaveLength(1);
+      view.unmount();
+      answerNames(() => new Response(null, { status: 500 }));
+      await mount();
+      expect(nameReads()).toHaveLength(2);
+      expect(screen.getByTestId('order-filter-register').textContent).toBe('Back counter');
+    });
+
+    it('makes no request on contract 41 and shows the short id', async () => {
+      useContract(41);
+      answerNames(names);
+      await mount();
+      expect(nameReads()).toHaveLength(0);
+      expect(cell('order_1', 'register')).toBe('Till 123456');
+    });
+
+    it('waits for the connection', async () => {
+      useContract(42);
+      answerNames(names);
+      vi.mocked(useNetworkOnline).mockReturnValue(false);
+      await mount();
+      expect(nameReads()).toHaveLength(0);
+    });
+  });
+
   it('R4: shows plain text while details load and when the order has no register', async () => {
     const reads = holdBilling();
     await mount();

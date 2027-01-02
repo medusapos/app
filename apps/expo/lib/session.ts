@@ -179,7 +179,7 @@ export function loadSession(storage: SessionStorage | null): Session | null {
     const stored = isRecord(value.capabilities) ? value.capabilities : {};
     const versions = (['register', 'orderRefund', 'orderReopen', 'orderUpdate', 'receiptEmail', 'paymentOutcomes', 'pluginContract'] as const)
       .flatMap((key) => positiveVersion(stored[key]) === undefined ? [] : [[key, stored[key]]]);
-    const flags = (['coupons', 'multiplePayments', 'cashRounding'] as const).flatMap((key) => typeof stored[key] === 'boolean' ? [[key, stored[key]]] : []);
+    const flags = (['coupons', 'multiplePayments', 'cashRounding', 'chargeTaxMode'] as const).flatMap((key) => typeof stored[key] === 'boolean' ? [[key, stored[key]]] : []);
     // Use core's wire parser so restore and a fresh read share one validation and return the same shape.
     const display = stored.customerDisplay;
     const customerDisplay = isRecord(display) && !Array.isArray(display)

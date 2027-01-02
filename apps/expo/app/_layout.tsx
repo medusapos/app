@@ -47,6 +47,9 @@ function GatedApp() {
   const card = useCSSVariable('--color-card');
   const foreground = useCSSVariable('--color-foreground');
   const background = useCSSVariable('--color-background');
+  const border = useCSSVariable('--color-border');
+  // A variable, because the type of headerStyle lists only backgroundColor. iOS and Android ignore the border.
+  const headerStyle = { backgroundColor: card as string, borderBottomColor: border as string };
   const headerTitleStyle = useHeaderTitleStyle();
   return (
     <LiveTabGate scope={session?.baseUrl}>
@@ -56,7 +59,7 @@ function GatedApp() {
           <OutboxStrip header={options.headerShown === false ? undefined : navigation}>{children}</OutboxStrip>
         </SafeAreaView>}
         screenOptions={{
-          headerStyle: { backgroundColor: card as string },
+          headerStyle,
           headerTintColor: foreground as string,
           contentStyle: { backgroundColor: background as string },
           headerTitleStyle,

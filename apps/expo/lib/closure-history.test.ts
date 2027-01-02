@@ -84,6 +84,9 @@ it('maps 401, 403, other statuses, a network error and a bad body to its errors'
     { status: 401, body: {}, code: 'unauthorized', message: 'Please sign in again.' },
     { status: 403, body: {}, code: 'forbidden', message: NO_POS_ACCESS_MESSAGE },
     { status: 500, body: {}, code: 'failed', message: 'Could not load closures' },
+    { status: 500, body: { message: 'Unknown register' }, code: 'failed', message: 'Could not load closures' },
+    { status: 404, body: { message: 'Not found' }, code: 'failed', message: 'Could not load closures' },
+    { status: 404, body: {}, code: 'failed', message: 'Could not load closures' },
     { status: 200, body: { closures: 'x', more: false }, code: 'failed', message: 'Could not load closures' },
     { status: 200, body: { closures: [{ ...entry, number: '3' }], more: false },
       code: 'failed', message: 'Could not load closures' },
@@ -97,6 +100,17 @@ it('maps 401, 403, other statuses, a network error and a bad body to its errors'
   const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('offline'));
   await expect(fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, fetchImpl))
     .rejects.toMatchObject({ code: 'failed', message: 'Could not load closures' });
+});
+
+it('reads a register the store has never seen as one without closures', async () => {
+  await expect(fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => response({ message: 'Unknown register' }, 404)))
+    .resolves.toStrictEqual({ closures: [], more: false });
+});
+
+it('still fails on a 404 whose body is not JSON', async () => {
+  const request = fetchClosureHistory(session, 'reg/1', { to: '2026-11-09' }, async () => new Response('<h1>Not Found</h1>', { status: 404 }));
+  await expect(request).rejects.toBeInstanceOf(ClosureHistoryError);
+  await expect(request).rejects.toMatchObject({ code: 'failed', message: 'Could not load closures' });
 });
 
 it('dayBefore steps back one calendar day', () => {
