@@ -173,6 +173,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A store that answers with an error is no longer called offline.** When the store answers the product update with an error, the till says that the update failed. Before, it could say "Offline" as if the store couldn't be reached.
 - **Emailing a receipt no longer waits for ever.** When the store doesn't answer within 30 seconds, the receipt is queued and sent again later. A receipt the store knows was sent isn't sent a second time. For that the store needs the new plugin version; with an older plugin everything works as before, and a receipt the store had already sent can arrive more than once.
 - **A coupon check the store couldn't finish no longer blames the connection.** When the store answers with an error, refuses the sign-in or takes too long, the till says "Couldn't check the coupon. Try again." Before, it said that coupons need a connection.
+- **Signing out keeps the sale on screen for you.** Sign out, a hand-over to another cashier and **Another account** now park an unfinished sale under your name first. The next cashier starts with an empty sale, and yours is under Open orders when you sign in again on this till. The question before signing out counts it. If the sale can't be parked, for example at Checkout, you stay signed in and the sheet says why. An expired sign-in doesn't park anything: the sale stays on the till.
 
 ## Register figures
 

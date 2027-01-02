@@ -27,15 +27,20 @@ function SummaryTile({ testID, label, figure, line }: { testID: string; label: s
   </View>;
 }
 
-export function UserSheet({ session, displayName, storeName, storeAddress, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, signOutLocked, lockMessage, outbox, parkedSales, cashierParked, openCarts, paidMinor }: {
+export function UserSheet({ session, displayName, storeName, storeAddress, currency, online, paying, open, onOpenChange, onRegister, onChooseRegister, signOut, parkSale, signOutLocked, lockMessage, outbox, parkedSales: storedParked, cashierParked: storedCashierParked, openCarts, paidMinor }: {
   session: Session; displayName: string; initials: string; storeName: string; currency: string;
   storeAddress?: string; // On the hand-over slip only.
   online: boolean; paying: boolean;
   open: boolean; onOpenChange: (open: boolean) => void; onRegister: () => void; onChooseRegister: () => void;
   signOut: () => void; signOutLocked: boolean; lockMessage: string;
+  // Parks the sale on screen, or gives the reason it can't. Undefined with nothing to keep.
+  parkSale?: () => Promise<string | null>;
   outbox: SwitchWarningInput['outbox']; parkedSales: number; cashierParked: number; openCarts: ReadonlyMap<string, number>; paidMinor: number;
 }) {
   const { register, registerPending, registerName, registers, boundRegisterId, unbind } = useRegister();
+  // The sale on screen is parked before the cashier leaves, so the question counts it already.
+  const parkedSales = storedParked + (parkSale ? 1 : 0);
+  const cashierParked = storedCashierParked + (parkSale ? 1 : 0);
   const signOutDisabled = signOutLocked || paying || (registerPending && !!boundRegisterId);
   const severalRegisters = registers.length > 1;
   const sheetRegisterName = severalRegisters ? registerName ?? undefined : undefined;
@@ -65,7 +70,13 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
   const [confirm, setConfirm] = useState<{ kind: 'signOut' | 'cashier'; targetName?: string; printError?: string } | null>(null);
   const [countError, setCountError] = useState<string | null>(null);
   const [switchFailed, setSwitchFailed] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const switching = useRef(false);
+  const leaving = useRef(false);
+  // Who is signed in now; null once the screen is gone.
+  const cashierNow = useRef<string | null>(null);
+  const cashier = `${session.baseUrl} ${session.email}`;
+  useEffect(() => { cashierNow.current = cashier; return () => { cashierNow.current = null; }; }, [cashier]);
   // Counts the sheet's closings: a refused switch shows only in the opening it was pressed in.
   const closings = useRef(0);
   useEffect(() => {
@@ -73,6 +84,7 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
     closings.current += 1;
     setCountError(null);
     setSwitchFailed(false);
+    setLeaveError(null);
   }, [open]);
   const switchRegister = () => {
     if (switchBlocked || switching.current) return;
@@ -90,8 +102,29 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
       if (closings.current === pressedIn) setSwitchFailed(true);
     });
   };
+  // Sign out and hand-over: the cart is parked under this cashier's name first, and nobody is signed out if it can't be.
+  const leave = async () => {
+    if (leaving.current) return;
+    if (!parkSale) { signOut(); return; }
+    leaving.current = true;
+    setConfirm(null);
+    setLeaveError(null);
+    const pressedIn = closings.current;
+    let refusal: string | null;
+    try {
+      refusal = await parkSale();
+    } catch (error) {
+      console.warn('Could not park the sale before signing out:', error);
+      refusal = "Couldn't keep this sale. Try again.";
+    }
+    leaving.current = false;
+    if (refusal !== null) {
+      if (closings.current === pressedIn) setLeaveError(refusal);
+    // Parking takes a moment: another cashier may have signed in since the press.
+    } else if (cashierNow.current === cashier) signOut();
+  };
   const handTo = (targetName: string) => {
-    if (signOutLocked || paying || drawerStatus === 'counting') return;
+    if (signOutLocked || paying || leaving.current || drawerStatus === 'counting') return;
     setConfirm({ kind: 'cashier', targetName });
   };
   const warningInput = { outbox, parkedSales, paidMinor, sessionStatus: register.session?.status };
@@ -165,17 +198,18 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
         name: registerName ?? boundRegisterId, heldReason: switchBlocked,
         onSwitch: switchRegister,
       } : undefined}
-      foot={showAdmin || signOutLocked || countError !== null || switchFailed ? <>
+      foot={showAdmin || signOutLocked || countError !== null || switchFailed || leaveError !== null ? <>
         {showAdmin && <Pressable testID="user-sheet-admin" accessibilityRole="link" className="min-h-11 flex-row items-center gap-2 text-muted-foreground"
           onPress={() => openMedusaAdmin(medusaAdminUrl(session.baseUrl))}><ExternalLinkIcon size={14} /><Text className="text-sm text-muted-foreground">Medusa Admin</Text></Pressable>}
         {signOutLocked && <Text testID="user-sheet-locked" className="text-sm text-muted-foreground">{lockMessage}</Text>}
         {countError !== null && <Text role="alert" testID="user-sheet-count-error" className="text-sm text-destructive">{countError}</Text>}
         {switchFailed && <Text role="alert" testID="user-sheet-switch-error" className="text-sm text-destructive">Couldn't switch the register. Try again.</Text>}
+        {leaveError !== null && <Text role="alert" testID="user-sheet-leave-error" className="text-sm text-destructive">{leaveError}</Text>}
       </> : undefined}
       showClose showHeaderClose signOutDisabled={signOutDisabled} onOpenChange={onOpenChange}
       onSignOut={() => {
-        if (signOutDisabled) return;
-        if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) signOut();
+        if (signOutDisabled || leaving.current) return;
+        if (switchWarnings({ kind: 'signOut', ...warningInput }).warnings.length === 0) void leave();
         // As v2: the confirm opens over the sheet, so Cancel returns to it.
         else setConfirm({ kind: 'signOut' });
       }} />}
@@ -185,7 +219,7 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
       // As v2's switch-confirm.tsx:139: a hand-over names the drawer that stays open only while one is open.
       registerName={confirm.kind === 'cashier' && !drawerOpen ? undefined : registerName || undefined}
       amount={confirm.kind === 'signOut' && !register.blind ? formatMoney({ amount: register.expected.cash ?? 0, currency }) : undefined}
-      onConfirm={signOut} onCancel={() => setConfirm(null)}
+      onConfirm={() => void leave()} onCancel={() => setConfirm(null)}
       onPrintHandover={confirm.kind === 'cashier' && canPrintHtml() && registerSession?.status === 'open' && !register.blind
         ? printHandover : undefined}
       handoverPrintError={confirm.printError} summary={summary}

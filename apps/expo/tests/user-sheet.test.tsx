@@ -1235,3 +1235,55 @@ it('shows the awaiting-store card without a drawer card', async () => {
   expect(screen.getByTestId('cashier-sheet-awaiting-store')).toBeTruthy();
   expect(screen.queryByTestId('cashier-sheet-drawer')).toBeNull();
 });
+
+describe('leaving while the cart is being parked', () => {
+  const empty = { pending: 0, rejected: 0, stuck: 0 };
+  const signOut = vi.fn();
+  let park: { resolve: (refusal: string | null) => void }[];
+  const parkSale = vi.fn(() => new Promise<string | null>((resolve) => { park.push({ resolve }); }));
+  beforeEach(() => { noSession(); park = []; signOut.mockClear(); parkSale.mockClear(); });
+  function Host({ email = 'admin@store.test', token = 'token' }: { email?: string; token?: string }) {
+    const [shown, setShown] = useState(true);
+    return <><button data-testid="reopen" onClick={() => setShown(true)} />
+      <UserSheet session={{ baseUrl: 'https://store.test', email, token }} displayName="Admin" initials="A" storeName="Test shop" currency="EUR" online paying={false} open={shown}
+        openCarts={new Map()} outbox={{ sales: empty, tillUpdates: empty }} parkedSales={0} cashierParked={0} paidMinor={0}
+        onOpenChange={setShown} onRegister={vi.fn()} onChooseRegister={vi.fn()} signOut={signOut} parkSale={parkSale} signOutLocked={false} lockMessage="" /><PortalHost /></>;
+  }
+  const press = (id: string) => fireEvent.click(screen.getByTestId(id));
+  const leave = () => { press('cashier-sheet-sign-out'); press('switch-confirm-confirm'); };
+  const answer = (refusal: string | null) => act(async () => park.at(-1)!.resolve(refusal));
+  const line = () => screen.queryByTestId('user-sheet-leave-error');
+
+  it('a press meanwhile does nothing, and the sale is parked before the sign-out', async () => {
+    render(<Host />);
+    leave();
+    for (const id of ['cashier-sheet-sign-out', 'cashier-sheet-another-account']) press(id);
+    expect(screen.queryByTestId('switch-confirm')).toBeNull();
+    expect(parkSale).toHaveBeenCalledTimes(1);
+    expect(signOut).not.toHaveBeenCalled();
+    await answer(null);
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['another cashier signed in', <Host email="ben@store.test" token="other" />, 0],
+    ['the same cashier, token renewed', <Host token="renewed" />, 1], ['the screen is gone', <span />, 0]])(
+    'only the cashier who pressed is signed out (%s)', async (_case, next, times) => {
+      const view = render(<Host />);
+      leave();
+      view.rerender(next);
+      await answer(null);
+      expect(signOut).toHaveBeenCalledTimes(times);
+    });
+
+  it('a refusal shows in the opening it was pressed in only, and goes with the next press', async () => {
+    render(<Host />);
+    leave(); await answer('Not now');
+    expect(line()!.textContent).toBe('Not now');
+    leave();
+    expect(line()).toBeNull();
+    press('cashier-sheet-close'); press('reopen');
+    await answer('Not now');
+    expect(line()).toBeNull();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+});
