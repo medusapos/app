@@ -141,10 +141,10 @@ Sign in as a Medusa admin user through `/auth/user/emailpass` and send its JWT a
 `Authorization: Bearer <jwt>` (an authenticated admin session is also accepted).
 
 Send `POST /tally/v1/commands` with `X-Tally-Protocol: 1` and JSON
-`{ commands: CommandEnvelope[] }` containing 1 to `MAX_COMMANDS` commands: `order.create` (version 1, 2, 3, 4 or 5)
-or the five register commands (version 1; see [Registers](#registers)).
+`{ commands: CommandEnvelope[] }` containing 1 to `MAX_COMMANDS` commands: `order.create`,
+`order.refund` or one of the five register commands (see [Registers](#registers)), each in a version that `/info` lists.
 `MAX_COMMANDS` and `MAX_BODY_BYTES` (`src/api/tally/v1/commands/process.ts`) are the contract's limits. The endpoint parses only `application/json`; a body of any other content type isn't read and gets a `400`.
-Every envelope includes `id` (1–64 characters), `type` (one of the six command types), `version`, object `payload`, string `createdAt`
+Every envelope includes `id` (1–64 characters), `type` (one of the seven command types), `version`, object `payload`, string `createdAt`
 and `deviceId`, and a safe integer `attempt` of at least 1.
 A `200 { results: CommandResult[] }` returns one result per command in the same order:
 `applied`, `duplicate` with the original `serverRefs` and warnings, or `rejected`.
@@ -188,7 +188,7 @@ Version 3 (TallyUI ADR-065) adds optional fields:
 
 At every version, `cashRoundings` accepts up to 16 signed entries, each with a non-empty `paymentId`. Region metadata `tally_cash_rounding_increment` must be `"0.05"`, `"0.10"`, `"0.25"`, `"0.50"`, `"1"`, `"5"` or `"10"` (nearest). A sale with entries is refused with an unstored `store_configuration` if the region offers no whole increment of at least two minor units, or if the magnitude of any entry or of their signed sum reaches or exceeds the increment. Unknown or repeated payments and a negative exact total are stored `cash_rounding_invalid` refusals. Medusa captures the exact total (the till's `totalMinor` minus the entries' sum) and records the entries in `tally_cash_roundings` and their sum in `tally_pos_totals.settlement.cashRoundingMinor`. From plugin contract 10, `order.refund` version 2 may carry a signed `cashRoundingMinor` (ADR 0026 decision 9; at version 1 the field is refused `invalid_payload` as unknown): only on the refund that takes every line's remaining quantity, only equal to the sum of the sale's `tally_cash_roundings`, and only once per order. Its `totalMinor` is then the exact money plus that rounding. Medusa refunds the exact money; `tally_refund.cash_rounding_minor` records the rounding, and `by_method`, `refunds` and the result's `totalMinor` include it on the rounded cash leg. When no cash entry of the split can take a negative rounding, it comes off the last entry that can take it whole, whatever its method, but never off a card reader's entry. If none can, the rounding is spread from last to first over those entries, taking each down to zero at most. Roundings are placed one at a time in stored order when that works. Otherwise, non-negative roundings are placed first, and when the entries that aren't a card reader's are together smaller than the magnitude of the net negative rounding, the missing cents move from the reader's entry to the order's own payment, as long as that payment still has the whole written-off amount left and the reader's entries can spare the cents. Otherwise the refund is refused `order_state` `cash_rounding_unpayable` (#772, #2219, #2237). A wrong value, a partial refund or an unrounded sale is refused `amount_mismatch` with `{ expectedRoundingMinor, requestedRoundingMinor }`; a second handback is `order_state` `cash_rounding_refunded`. A refund without the field (an older till) settles at the exact money.
 
-`GET /tally/v1/info` returns `{ "contracts": { "order.create": [1, 2, 3, 4, 5], "register": [1] } }`, with the same
+`GET /tally/v1/info` returns the accepted versions as `{ "contracts": { "order.create": [1, 2, …], "register": [1, 2, …], "order.refund": [1, 2] } }`, with the same
 authentication and CORS as the command endpoint.
 It advertises `cashRounding: true` for tills that round cash legs (ADR-094).
 It also returns `"taxRounding": { "granularity": "per_order", "mode": "half_away_from_zero" }`: the store rounds tax once per order, half away from zero, so the till computes tax the same way (TallyUI #309).
@@ -672,7 +672,7 @@ npx medusa exec node_modules/@medusapos/medusa-plugin/.medusa/server/src/scripts
 ## Registers
 
 TallyUI registers c2 syncs a till's drawer to the store: sessions, cash movements and closures (the Z). The contract is TallyUI ADR-068, and the plugin's design is [ADR 0019](../../docs/adr/0019-registers-on-the-server.md).
-- **Five commands** go through the command endpoint and its ledger, at version 1: `register.session.open`, `register.session.transition`, `register.movement.record`, `register.movement.void` and `register.closure.submit`.
+- **Five commands** go through the command endpoint and its ledger, in the `register` versions that `/info` lists: `register.session.open`, `register.session.transition`, `register.movement.record`, `register.movement.void` and `register.closure.submit`.
 - **The `tally_register` module** stores them in `tally_register`, `tally_register_session`, `tally_register_movement` and `tally_register_closure`.
   - Unique indexes enforce one non-closed session per register, one closure per session, unique closure numbers and one void per movement.
   - Row locks in the service enforce gap-free closure numbers and no movement after its session's closure.

@@ -54,7 +54,7 @@ export function reportScope(filters: SalesFilters, registers: { id: string; name
   }
   return {
     period: preset ? `${COUPON_DATE_PRESET_LABELS[preset]} · ${dates}` : dates,
-    registerLabel: filters.registerId === null ? 'All registers'
+    registerLabel: filters.registerId === null ? 'This till'
       : registers.find((r) => r.id === filters.registerId)?.name ?? '',
     statusLabel: STATUS_OPTIONS.find((option) => option.value === filters.status)?.label ?? '',
   };
