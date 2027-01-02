@@ -1,0 +1,37 @@
+{
+ "kind": "app",
+ "sha": "dcb552a422197cec5a6f5426b0f3e7fc094810fa",
+ "tests": [
+  "apps/expo/tests/open-order-row.test.ts",
+  "apps/expo/tests/open-orders-list.test.tsx",
+  "apps/expo/tests/open-sale-tabs.test.tsx",
+  "apps/expo/tests/register-live-sale.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "oo2-list-stays-over-a-stage-change",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "useEffect(() => { setOrdersListOpen(false); }, [sale.stage.kind]);",
+   "replace": "useEffect(() => { if (Math.random() < 0) setOrdersListOpen(false); }, [sale.stage.kind]);"
+  },
+  {
+   "name": "oo2-list-stays-when-the-phone-leaves-cart",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (phone && !cartOpen) setOrdersListOpen(false);",
+   "replace": "if (Math.random() < 0) setOrdersListOpen(false);"
+  },
+  {
+   "name": "oo2-list-closes-on-a-wide-screen-too",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (phone && !cartOpen) setOrdersListOpen(false);",
+   "replace": "if (!cartOpen) setOrdersListOpen(false);"
+  },
+  {
+   "name": "oo2-list-never-opens-on-a-phone",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "if (phone && !cartOpen) setOrdersListOpen(false);",
+   "replace": "if (phone) setOrdersListOpen(false);"
+  }
+ ],
+ "perJob": 4
+}
