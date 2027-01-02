@@ -1,0 +1,79 @@
+{
+ "kind": "app",
+ "sha": "9656a3e4536fc4f582cff2095a3a0b368edb8183",
+ "tests": [
+  "apps/expo/tests/open-order-row.test.ts",
+  "apps/expo/tests/open-orders-list.test.tsx",
+  "apps/expo/tests/open-sale-tabs.test.tsx",
+  "apps/expo/tests/register-live-sale.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "oo-another-cashiers-row-opens-its-sale",
+   "file": "apps/expo/components/open-orders.tsx",
+   "find": "onPress={other ? undefined : () => onSelect(sale.id)}",
+   "replace": "onPress={() => onSelect(sale.id)}"
+  },
+  {
+   "name": "oo-the-count-leaves-the-others-out",
+   "file": "apps/expo/components/open-orders.tsx",
+   "find": "const count = sales.length + otherCount;",
+   "replace": "const count = sales.length;"
+  },
+  {
+   "name": "oo-the-count-only-while-the-tabs-overflow",
+   "file": "apps/expo/components/open-orders.tsx",
+   "find": "const counted = overflowing || otherCount > 0;",
+   "replace": "const counted = overflowing;"
+  },
+  {
+   "name": "oo-the-list-stays-open-once-the-last-other-goes",
+   "file": "apps/expo/components/open-orders.tsx",
+   "find": "if (!counted && listOpen) onListOpenChange(false);",
+   "replace": "if (Math.random() < 0) onListOpenChange(false);"
+  },
+  {
+   "name": "oo-no-heading",
+   "file": "apps/expo/components/open-orders.tsx",
+   "find": "index === sales.length && <OthersHeading key=\"others\" />",
+   "replace": "index < 0 && <OthersHeading key=\"others\" />"
+  },
+  {
+   "name": "oo-unstamped-sales-count-as-others",
+   "file": "apps/expo/lib/open-order-row.ts",
+   "find": "parkedBy && parkedBy !== email",
+   "replace": "parkedBy !== email"
+  },
+  {
+   "name": "oo-own-sales-count-as-others",
+   "file": "apps/expo/lib/open-order-row.ts",
+   "find": "parkedBy && parkedBy !== email",
+   "replace": "parkedBy"
+  },
+  {
+   "name": "oo-the-sale-on-the-till-is-listed-too",
+   "file": "apps/expo/lib/open-order-row.ts",
+   "find": ".filter(sale => !sale.current)",
+   "replace": ""
+  },
+  {
+   "name": "oo-the-email-instead-of-the-name",
+   "file": "apps/expo/lib/open-order-row.ts",
+   "find": "names[sale.parkedBy!] || sale.parkedBy",
+   "replace": "sale.parkedBy"
+  },
+  {
+   "name": "oo-no-name-kept-falls-to-nothing",
+   "file": "apps/expo/lib/open-order-row.ts",
+   "find": "names[sale.parkedBy!] || sale.parkedBy",
+   "replace": "names[sale.parkedBy!]"
+  },
+  {
+   "name": "oo-the-screen-gives-the-list-no-others",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "others={otherSales} currency={pricing.currency}\n      onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> : <>",
+   "replace": "others={[]} currency={pricing.currency}\n      onSelect={(id) => { setOrdersListOpen(false); switchTo(id); }} onClose={() => setOrdersListOpen(false)} /> : <>"
+  }
+ ],
+ "perJob": 4
+}
