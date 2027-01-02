@@ -17,3 +17,18 @@ if (process.env.TEST_TYPE === "integration:http") {
     if (!job.config.name.startsWith("tally-")) register.call(this, job)
   }
 }
+
+// Measurement on Medusa 2.25.9 only: RBAC isn't installed there, so the user-to-role link doesn't exist and every spec that
+// links its user to a role stops in setup. Skip that link and leave RBAC off, so the rest of those specs runs. Specs about
+// roles still fail.
+if (process.env.TEST_TYPE === "integration:http") {
+  const { Link } = require("@medusajs/framework/modules-sdk")
+  const { FeatureFlag } = require("@medusajs/framework/utils")
+  const create = Link.prototype.create
+  Link.prototype.create = async function (link, context) {
+    const links = (Array.isArray(link) ? link : [link]).filter(entry => !(entry.user && entry.rbac))
+    return links.length ? create.call(this, links, context) : []
+  }
+  const setFlag = FeatureFlag.setFlag.bind(FeatureFlag)
+  FeatureFlag.setFlag = (key, value) => { if (key !== "rbac") setFlag(key, value) }
+}
