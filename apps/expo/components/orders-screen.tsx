@@ -37,7 +37,7 @@ import { useEditOrders } from '../lib/order-edit-permission';
 import { customerPillOptions, useOrderCustomerSearch, type CustomerOption } from '../lib/order-customer-search';
 import { DEFAULT_ORDER_SORT, useOrderSort } from '../lib/order-sort';
 import { filterOrders, GUEST_CUSTOMER, orderFilterOptions } from '../lib/order-filters';
-import { GUEST_ORDERS_PLUGIN_CONTRACT, ORDER_NOTE_PLUGIN_CONTRACT } from '../lib/plugin-contract';
+import { GUEST_ORDERS_PLUGIN_CONTRACT, ORDER_NOTE_PLUGIN_CONTRACT, REGISTER_NAMES_PLUGIN_CONTRACT } from '../lib/plugin-contract';
 import { withNoteEdit } from '../lib/order-note';
 import { mergeOrderRows, useStoreOrders, useStoreOrderWithRefundLines, type OrdersRow } from '../lib/store-orders';
 import { useStoreRefundStamps } from '../lib/store-refund-stamps';
@@ -45,6 +45,7 @@ import { orderPhone, orderViewAddresses, storeNoteOf, storeOrderTableCells } fro
 import { authHeaders, createPosConnector } from '../lib/pos-connector';
 import { useReceiptEmailQueue, useReceiptEmailQueueDrain } from '../lib/receipt-email-queue';
 import { useRefundChecks, type RefundCheck } from '../lib/refund-checks';
+import { readRegisterNames, registerLabels, type RegisterNames } from '../lib/register-names';
 import { requestReopen } from '../lib/reopen-order';
 import { requestTillReopen, resumeTillSale } from '../lib/till-reopen';
 import { playScanFeedback } from '../lib/scan-feedback';
@@ -246,8 +247,19 @@ function StoreWideOrders({ session, onUnauthorized }: { session: Session; onUnau
   const onFilterRegister = store.filterFields.includes('registerId')
     ? (id: string) => setFilters((current) => ({ ...current, registerId: id })) : undefined;
   const [registerId] = useState(() => getDeviceId(defaultStorage(), REGISTER_ID_KEY));
-  const tillName = useTillName(defaultStorage(), session.baseUrl).tillName?.trim() || 'This till';
-  const registerLabel = useCallback((id: string) => id === registerId ? tillName : `Till ${id.slice(-6)}`, [registerId, tillName]);
+  const { tillName } = useTillName(defaultStorage(), session.baseUrl);
+  const [registerNames, setRegisterNames] = useAreaState<RegisterNames | null>(session, 'orders.registerNames', null);
+  const readsNames = pathname === '/orders' && networkOnline
+    && (session.capabilities?.pluginContract ?? 0) >= REGISTER_NAMES_PLUGIN_CONTRACT;
+  useEffect(() => {
+    if (!readsNames) return;
+    const controller = new AbortController();
+    void readRegisterNames(session, onUnauthorized, controller.signal).then(names => {
+      if (names && !controller.signal.aborted) setRegisterNames(names);
+    });
+    return () => controller.abort();
+  }, [readsNames, session.baseUrl, session.token]);
+  const registerLabel = useMemo(() => registerLabels(registerId, tillName, registerNames), [registerId, tillName, registerNames]);
   const [seenRegisters, setSeenRegisters] = useAreaState<string[]>(session, 'orders.registers', []);
   useEffect(() => {
     const ids = new Set(seenRegisters);

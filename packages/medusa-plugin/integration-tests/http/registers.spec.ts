@@ -264,7 +264,7 @@ medusaIntegrationTestRunner({
         coupons: true,
         cashRounding: true,
         chargeTaxMode: true,
-        pluginContract: 41,
+        pluginContract: 42,
         pluginVersion: require('../../package.json').version,
         medusaVersion: MEDUSA_VERSION,
         customerDisplay: { v: 1, iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }], snapshot: 1 },
@@ -293,6 +293,27 @@ medusaIntegrationTestRunner({
         expect(next).toMatchObject({ status: 'applied', register: { session: { expected: { cash: 1150 }, salesCount: 1 } } })
         const again = (await post([openV2('till-a', { registerId: opening.payload.registerId })])).data.results[0]
         expect(again).toMatchObject({ status: 'applied', register: { session: { expected: { cash: 1150 }, salesCount: 1 } } })
+      })
+
+      it('GET /tally/v1/register-names gives each named till its newest name, the latest opened first; 401 without auth', async () => {
+        const at = (hour: number) => ({ openedAt: `2026-01-01T${String(hour).padStart(2, '0')}:00:00.000Z` })
+        const opened = await post([
+          // The newer name arrives first: openedAt decides, not the order of arrival.
+          openV2('till-a', { ...at(11), deviceName: ' Front ' }), openV2('till-a', { ...at(9), deviceName: 'Old front' }),
+          openV2('till-a', at(13)),
+          openV2('till-b', { ...at(12), deviceName: 'Back' }),
+          openV2('till-c', at(14)),
+          openV2('legacy', { ...at(16), deviceName: 'Legacy' }),
+          openV2('till-e', { ...at(17), deviceName: 'Deleted' }),
+        ])
+        expect(opened.data.results.map(result => result.status)).toEqual(Array(7).fill('applied'))
+        await container.resolve(ContainerRegistrationKeys.PG_CONNECTION)('tally_register_session')
+          .where({ device_id: 'till-e' }).update({ deleted_at: new Date() })
+        const read = await api.get('/tally/v1/register-names', { headers: { ...headers, Origin: 'http://localhost' } })
+        expect(read.status).toBe(200)
+        expect(read.headers['access-control-allow-origin']).toBe('http://localhost')
+        expect(read.data).toEqual({ registers: [{ id: 'till-b', name: 'Back' }, { id: 'till-a', name: 'Front' }] })
+        expect((await api.get('/tally/v1/register-names', { validateStatus: () => true })).status).toBe(401)
       })
 
       it('a sale naming a session the store never saw is applied with the register_session_unknown warning', async () => {
