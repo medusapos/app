@@ -124,6 +124,23 @@ it.each([false, true])('uses the device clock in the checkout title (uses24hourC
   expect(/\b(?:AM|PM)\b/i.test(title)).toBe(!clock);
 });
 
+/** TallyUI's I18nProvider reads the device's language here. */
+function deviceLanguage(locale: string) {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale });
+}
+
+it.each([
+  { language: 'de-DE', clock: null, amPm: false },
+  { language: 'en-US', clock: null, amPm: true },
+  { language: 'de-DE', clock: false, amPm: true },
+])("writes the checkout title's time as a $language device does (uses24hourClock: $clock)", async ({ language, clock, amPm }) => {
+  deviceLanguage(language);
+  uses24hourClock = clock;
+  await startSplit();
+  expect(screen.getByTestId('cart-checkout-title').textContent).toMatch(amPm ? / · Today · \d{2}:\d{2}\s[AP]M$/ : / · Today · \d{2}:\d{2}$/);
+});
+
 it('takes half the sale in cash with the 50% chip', async () => {
   await startSplit();
   percentCash('50');
@@ -766,6 +783,14 @@ it('phone: with Split open, Pick items swaps the chips and keypad for the pick l
   expect(steppers()).toHaveLength(1);
   expect(screen.queryByTestId('tender-quick')).toBeNull();
   expect(screen.queryByTestId('tender-keypad')).toBeNull();
+}, 15000);
+
+it("phone: writes the pick list title's time as a German device does", async () => {
+  deviceLanguage('de-DE');
+  await startPhone();
+  pickMethod('cash');
+  openPickList();
+  expect(pickList().getByTestId('cart-checkout-title').textContent).toMatch(/ · Today · \d{2}:\d{2}$/);
 }, 15000);
 
 it('phone: takes a picked whole line by card at the figure its Take button showed (phone row 2)', async () => {
