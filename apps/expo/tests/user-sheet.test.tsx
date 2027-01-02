@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { PortalHost } from '@tallyui/primitives';
 import { createOrderBuilder, finalizeOrder, formatClosureDate, presetRange, RegisterSessionRequiredError, useParkedSales, useStoreSettings, watchFresh, type PosOrder } from '@tallyui/pos';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
 import { closureContext } from '../components/register-close';
 import { UserSheet } from '../components/user-sheet';
@@ -112,8 +112,24 @@ it('shows the signed-in cashier’s sales today on this till in the store curren
   expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€24.50');
   // v2 shows the label and the amount on one row, with no sales-count line under the label.
   expect(screen.queryByTestId('cashier-sheet-sales-count')).toBeNull();
-  expect(watchFresh).toHaveBeenCalledExactlyOnceWith(useOutboxContext().orders,
-    { selector: { createdAt: { $gte: localDayStartIso(presetRange('today', new Date(), 'device').from) } } });
+  // Once for the day, and once for the sales sent again after their time was refused.
+  expect(vi.mocked(watchFresh).mock.calls).toEqual([
+    { selector: { createdAt: { $gte: localDayStartIso(presetRange('today', new Date(), 'device').from) } } },
+    { selector: { sendAt: { $exists: true } } },
+  ].map((query) => [useOutboxContext().orders, query]));
+});
+
+it('row 13: counts a sale of two days ago that was sent again today', async () => {
+  const [today, resent] = todayOrders([[500, 'register-1', 'EUR', 'admin@store.test'], [900, 'register-1', 'EUR', 'admin@store.test']]);
+  const everySale = vi.mocked(watchFresh).getMockImplementation()!;
+  const old = { ...resent, createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), sendAt: new Date().toISOString() };
+  vi.mocked(watchFresh).mockImplementation(((_orders: unknown, { selector }: { selector: object }) => ({ subscribe: (next: (rows: PosOrder[]) => void) => {
+    next('sendAt' in selector ? [old] : [today]);
+    return { unsubscribe: sales.unsubscribe };
+  } })) as never);
+  onTestFinished(() => { vi.mocked(watchFresh).mockImplementation(everySale); });
+  await mount(); open();
+  expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€14.00');
 });
 
 it('counts a sale the store refused in sales today and keeps one waiting to be sent', async () => {
@@ -167,11 +183,11 @@ it.each([
     const figure = () => screen.getByTestId('cashier-sheet-sales-today').textContent;
     open();
     expect(figure()).toBe('Your sales today€8.50');
-    expect(watchFresh).toHaveBeenLastCalledWith(useOutboxContext().orders, { selector: { createdAt: { $gte: start } } });
+    expect(watchFresh).toHaveBeenNthCalledWith(1, useOutboxContext().orders, { selector: { createdAt: { $gte: start } } });
     // One minute before midnight both sales still count and nothing is read again; one minute after, the new day starts at zero.
     act(() => { vi.advanceTimersByTime(89 * 60_000); });
     expect(figure()).toBe('Your sales today€8.50');
-    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(watchFresh).toHaveBeenCalledTimes(2);
     act(() => { vi.advanceTimersByTime(2 * 60_000); });
     expect(figure()).toBe('Your sales today€0.00');
     expect(watchFresh).toHaveBeenLastCalledWith(useOutboxContext().orders, { selector: { createdAt: { $gte: midnight } } });
@@ -192,10 +208,10 @@ it('subscribes only while open and unsubscribes when closed', async () => {
   await mount();
   expect(watchFresh).not.toHaveBeenCalled();
   open();
-  expect(watchFresh).toHaveBeenCalledTimes(1);
+  expect(watchFresh).toHaveBeenCalledTimes(2);
   expect(sales.unsubscribe).not.toHaveBeenCalled();
   fireEvent.click(screen.getByTestId('cashier-sheet-close'));
-  expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
+  expect(sales.unsubscribe).toHaveBeenCalledTimes(2);
 });
 
 it('starts sales today again at local midnight while the sheet stays open', async () => {
@@ -207,12 +223,12 @@ it('starts sales today again at local midnight while the sheet stays open', asyn
     sales.orders = todayOrders([[500, 'register-1', 'EUR', 'admin@store.test']]);
     open();
     expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€5.00');
-    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(watchFresh).toHaveBeenCalledTimes(2);
     expect(sales.unsubscribe).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(2 * 60_000); });
     expect(screen.getByTestId('cashier-sheet-sales-today').textContent).toBe('Your sales today€0.00');
-    expect(watchFresh).toHaveBeenCalledTimes(2);
-    expect(watchFresh).toHaveBeenNthCalledWith(2, useOutboxContext().orders,
+    expect(watchFresh).toHaveBeenCalledTimes(3);
+    expect(watchFresh).toHaveBeenNthCalledWith(3, useOutboxContext().orders,
       { selector: { createdAt: { $gte: localDayStartIso('2026-09-29') } } });
     expect(sales.unsubscribe).toHaveBeenCalledTimes(1);
   } finally {
@@ -227,10 +243,10 @@ it('does not resubscribe at midnight if the sheet closed before midnight', async
   try {
     vi.setSystemTime(new Date(2026, 8, 28, 23, 59));
     open();
-    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(watchFresh).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByTestId('cashier-sheet-close'));
     act(() => { vi.advanceTimersByTime(2 * 60_000); });
-    expect(watchFresh).toHaveBeenCalledTimes(1);
+    expect(watchFresh).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
   }

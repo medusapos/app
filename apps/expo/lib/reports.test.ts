@@ -1057,6 +1057,58 @@ describe('salesRoomFigures with the store\'s refunds', () => {
   });
 });
 
+describe('a sale sent again after the clock was put right counts when it was sent again (#2335)', () => {
+  const at = (day: number, hour = 12, minute = 0) => new Date(2027, 0, day, hour, minute).toISOString();
+  const on = (day: number): SalesFilters => ({ preset: 'custom', range: { from: `2027-01-0${day}`, to: `2027-01-0${day}` }, compare: 'previous',
+    status: 'all', cashierId: null, registerId: null });
+  // Rung up with the clock 30 hours ahead.
+  const ahead = (more: Partial<PosOrder> = {}) => order({ id: 'S', totalMinor: 1000, taxMinor: 100, createdAt: at(3, 6), sendAt: at(2, 0, 29), ...more });
+  const figuresOn = (day: number, sales = [ahead()], refunds?: StoreOrder['refunds'], older: PosOrder[] = []) => salesRoomFigures(sales, on(day), 'EUR',
+    refunds && storeRefundsByLocalOrder([...older, ...sales], [storeOrder({ clientOrderId: 'S', refunds })], true), undefined, undefined, undefined, undefined, older);
+  const ids = (orders: PosOrder[]) => orders.map(({ id }) => id);
+
+  it('row 1: counts once on the day and hour of the resend', () => {
+    const { figures, periodOrders } = figuresOn(2);
+    expect(figures.totals).toMatchObject({ orderCount: 1, grossMinor: 1000, taxMinor: 100 });
+    expect(figures.payments.rows).toMatchObject([{ method: 'cash', amountMinor: 1000 }]);
+    expect(figures.hourly?.filter(({ grossMinor }) => grossMinor)).toMatchObject([{ hour: 0, grossMinor: 1000 }]);
+    expect(ids(periodOrders)).toEqual(['S']);
+  });
+
+  it('rows 2 and 3: on its own day it is in the comparison only', () => {
+    const { figures, periodOrders } = figuresOn(3);
+    expect(figures.totals).toMatchObject({ orderCount: 0, grossMinor: 0 });
+    expect(figures.payments).toEqual({ rows: [], takenMinor: 0 });
+    expect(periodOrders).toEqual([]);
+    expect(figures.comparison?.totals).toMatchObject({ orderCount: 1, grossMinor: 1000 });
+  });
+
+  it.each([[2, 400, 1], [3, 0, 0]])('row 7: its refund without a date, on %i January: %i', (day, amountMinor, listed) => {
+    const { figures, periodRefunds } = figuresOn(day, [ahead()], [{ id: 'r1', amountMinor: 400 }]);
+    expect(figures.refunds).toMatchObject({ amountMinor, count: listed });
+    expect(periodRefunds).toHaveLength(listed);
+  });
+
+  it('row 8: of its refund on 4 January only the refund counts there, once', () => {
+    const { figures, periodOrders } = figuresOn(4, [], [{ id: 'r1', amountMinor: 400, refundedAt: at(4) }], [ahead()]);
+    expect(figures.refunds).toMatchObject({ amountMinor: 400, count: 1 });
+    expect(figures.totals.orderCount).toBe(0);
+    expect(periodOrders).toEqual([]);
+  });
+
+  it.each([[2, 1], [3, 0]])('row 9: still not sent, on %i January it is counted as such: %i', (day, count) => {
+    expect(figuresOn(day, [ahead({ syncStatus: 'pending' })]).notSentCount).toBe(count);
+  });
+
+  it('lists the sales, and their undated refunds, by that time, newest first', () => {
+    const sales = [ahead(), order({ id: 'noon', createdAt: at(2) }), order({ id: 'early', createdAt: at(1), sendAt: at(2, 15) })];
+    const refunds = storeRefundsByLocalOrder(sales, sales.map(({ id }) => storeOrder({ id: `store-${id}`, clientOrderId: id, refunds: [{ id: `r-${id}`, amountMinor: 100 }] })), true);
+    const { periodOrders, periodRefunds } = salesRoomFigures(sales, on(2), 'EUR', refunds);
+    expect(ids(periodOrders)).toEqual(['early', 'noon', 'S']);
+    expect(periodRefunds.map(({ id }) => id)).toEqual(['r-early', 'r-noon', 'r-S']);
+  });
+});
+
 describe('salesRoomFigures counts a refund on its own day (plugin contract 23)', () => {
   const at = (day: number, hour = 12, minute = 0) => new Date(2026, 10, day, hour, minute).toISOString();
   const TODAY = 10, YESTERDAY = 9, OLD = -30; // 40 days before 10 November

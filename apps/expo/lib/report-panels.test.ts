@@ -284,6 +284,19 @@ describe('reportPanel', () => {
     for (const output of [JSON.stringify(week.rows), csv, doc.body.textContent]) expect(output).not.toMatch(/Today|Yesterday/);
   });
 
+  it.each([
+    ['one day', '2027-01-02', '2027-01-02', '00:29'],
+    ['several days', '2027-01-01', '2027-01-03', 'Sat 2 Jan 2027 00:29'],
+  ])('a sale sent again after a clock fix shows when it was sent again, over %s, on screen, in the CSV and in print', (_, from, to, cell) => {
+    const resent = { ...orders[0], createdAt: new Date(2027, 0, 3, 6).toISOString(), sendAt: new Date(2027, 0, 2, 0, 29).toISOString() };
+    const result = panel('orders', figures({ range: { from, to } }), [resent]);
+    // The comma after an English weekday depends on the runtime's own language data.
+    const plain = (value?: string | null) => value?.replace(',', '');
+    expect(plain(result.rows[0][1])).toBe(cell);
+    expect(reportPanelCsv(result)).toContain(`"${result.rows[0][1]}"`);
+    expect(plain(page(reportPanelHtml(result, htmlInput)).querySelectorAll('tbody td')[1]?.textContent)).toBe(cell);
+  });
+
   it.each([60, 1])('omits order at index %i from CSV and print while keeping 60 rows on screen', (index) => {
     const result = reportPanel('orders', { figures: figures(), orders, ctx, today, leftOut: new Set([ids[index]]) });
     expect(result.leftOutCount).toBe(1);

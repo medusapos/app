@@ -2,15 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import { CashierSheet, ExternalLinkIcon, SwitchConfirm, Text, type SalesFilters } from '@tallyui/components';
 import { formatMoney, useFormatMoney } from '@tallyui/core';
-import { formatClosureDate, presetRange, switchWarnings, watchFresh, type PosOrder, type SwitchWarningInput } from '@tallyui/pos';
+import { formatClosureDate, presetRange, switchWarnings, type SwitchWarningInput } from '@tallyui/pos';
 import { handToCashiers, latestCashierSignIn, loadCashierNames, loadCashierSignIns } from '../lib/cashiers';
 import { printHandoverSlip } from '../lib/closure-print';
 import { useOutboxContext } from '../lib/outbox-context';
+import { usePeriodSales } from '../lib/period-sales';
 import { useRegister } from '../lib/register-context';
 import { medusaAdminUrl, openMedusaAdmin } from '../lib/medusa-admin';
 import { openerName } from '../lib/open-session';
 import { countErrorText } from '../lib/register-error-text';
-import { countedSales, localDayStartIso, salesRoomFigures } from '../lib/reports';
+import { salesRoomFigures } from '../lib/reports';
 import { defaultStorage, type Session } from '../lib/session';
 import { useLocalDay } from '../lib/use-local-day';
 import { canPrintHtml, closureContext } from './register-close';
@@ -49,18 +50,13 @@ export function UserSheet({ session, displayName, storeName, storeAddress, curre
   const switchBlocked = !online ? 'Needs the store to switch' : sessionExists ? 'Close the register first' : undefined;
   const { orders } = useOutboxContext();
   const formatShown = useFormatMoney();
-  const [sales, setSales] = useState<PosOrder[]>([]);
   const day = useLocalDay(open);
   const filters = useMemo<SalesFilters>(() => ({
     preset: 'today', range: presetRange('today', new Date(), 'device'), compare: 'previous',
     // The local outbox holds only this till's sales, recorded under the device id, not the bound register's id.
     status: 'all', cashierId: null, registerId: null,
   }), [open, day]);
-  useEffect(() => {
-    if (!open || !orders) return;
-    const subscription = watchFresh(orders, { selector: { createdAt: { $gte: localDayStartIso(filters.range.from) } } }).subscribe((rows) => setSales(countedSales(rows)));
-    return () => subscription.unsubscribe();
-  }, [open, orders, filters]);
+  const sales = usePeriodSales(orders, open ? filters.range.from : null);
   const { cashiers, names, signedInAt } = useMemo(() => {
     if (!open) return { cashiers: [], names: {}, signedInAt: null };
     const signIns = loadCashierSignIns(defaultStorage(), session.baseUrl);

@@ -484,9 +484,9 @@ describe('Closures stat cards', () => {
         { row: 'row 5', counted: both, fix: refunded, cells: ['160.00', '148.00', '−12.00'], cards: ['−12.00', '1 short', '148.00'],
           file: { 'Expected (cash)': '100.00', 'Counted (cash)': '98.00', 'Variance (cash)': '2.00 short',
             'Expected (card)': '60.00', 'Counted (card)': '50.00', 'Variance (card)': '10.00 short' } },
-        // A tender nobody counted is written as 0.00 counted, as the file of the filed closure does.
+        // The file leaves the counted cell empty for a tender other than cash that nobody counted.
         { row: 'row 7', counted: cashOnly, fix: recounted, cells: ['100.00', '100.00', '0.00'], cards: ['—', '1 exact', '100.00'],
-          file: { ...exactCash, 'Expected (card)': '50.00', 'Counted (card)': '0.00' } },
+          file: { ...exactCash, 'Expected (card)': '50.00', 'Counted (card)': '' } },
       ])('$row: the row, the cards and the file carry the corrected figures', async ({ counted, fix, cells, cards, file }) => {
         openRegister(null);
         const expected = { cash: 10000, card: 5000 }, variance = Object.fromEntries(Object.keys(counted).map((key) => [key, key === 'cash' ? -200 : 0]));

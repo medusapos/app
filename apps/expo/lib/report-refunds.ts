@@ -7,7 +7,7 @@ import { changedOrders } from './changed-orders';
 import { readFetch } from './limited-fetch';
 import { MODIFIED_AFTER_PLUGIN_CONTRACT } from './plugin-contract';
 import { authHeaders, createPosConnector, storeOrderFilters } from './pos-connector';
-import { countedSales, localDay, localDayStartIso, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
+import { countedSales, localDay, localDayStartIso, saleTime, storeOrderIdsUnread, storeRefundsByLocalOrder, storeRefundsReadable, webStoreOrders, type StoreRefunds } from './reports';
 import type { Session } from './session';
 
 // WCPOS v2's REPORTS_REFRESH_MS for a whole read of today.
@@ -177,7 +177,7 @@ function useStoreRead(connector: ReturnType<typeof createPosConnector>, context:
     return () => controller.abort();
   }, [connector, byRefundDay, rangeDone, context, orders, after, read.orders]);
   const older = olderRead?.context === context ? olderRead : null;
-  const olderSales = useMemo(() => countedSales(older?.found?.sales ?? []).filter((sale) => from !== null && sale.createdAt < from), [older, from]);
+  const olderSales = useMemo(() => countedSales(older?.found?.sales ?? []).filter((sale) => from !== null && saleTime(sale) < from), [older, from]);
   const refunds = useMemo(() => {
     // An order can come from more than one part; it counts once.
     const store = new Map([...read.orders, ...(current?.found?.orders ?? []), ...(older?.found?.orders ?? [])].map((order) => [order.id, order]));
