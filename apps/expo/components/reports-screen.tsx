@@ -244,7 +244,7 @@ export default function ReportsScreen() {
       {view === 'closures' || currency === null ? null : orders === null ? <Text testID="reports-loading">Loading…</Text>
         : ctx && summary ? <>
           <View testID="sales-room" className="gap-4">
-            <I18nProvider locale="en" resources={FILTERS_BAR_RESOURCES}><SalesFiltersBar filters={filters} onFiltersChange={(next) => {
+            <I18nProvider resources={FILTERS_BAR_RESOURCES}><SalesFiltersBar filters={filters} onFiltersChange={(next) => {
               if (next.preset !== filters.preset || next.range.from !== filters.range.from || next.range.to !== filters.range.to
                 || next.status !== filters.status || next.registerId !== filters.registerId || next.cashierId !== filters.cashierId) setLeftOutOrders(new Set());
               setFilters(next);

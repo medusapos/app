@@ -10,7 +10,7 @@ import {
 } from '@tallyui/pos';
 import { APPROVAL_REQUIRED_TEXT } from '@tallyui/components';
 import { PortalHost } from '@tallyui/primitives';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
 import { COUNTING_DRAWER, PRICE_CHECK_ONLY } from '../components/price-check-banner';
 import { SCAN_PAYING_REFUSED } from '../components/scan-toast';
@@ -1824,6 +1824,16 @@ describe('an empty sales channel', () => {
     await settled();
     expectChannel();
     expect(screen.getByTestId('catalogue-status-row').textContent).toContain('0 products · 12 not sold in this channel');
+  });
+
+  it('names the channel on a German device too', async () => {
+    const options = Intl.DateTimeFormat().resolvedOptions();
+    const language = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: 'de-DE' });
+    onTestFinished(() => language.mockRestore());
+    replicated({});
+    await mount();
+    await settled();
+    expectChannel();
   });
 
   it('changes the title and the sentence when the count arrives and when it goes, without remounting the catalogue', async () => {

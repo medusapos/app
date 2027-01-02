@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { of } from 'rxjs';
 import { PortalHost } from '@tallyui/primitives';
 import ReportsScreen from '../components/reports-screen';
@@ -104,6 +104,15 @@ it('keeps the sales status and the full seven days of Last Week', () => {
   reports();
   expect(get('sales-filter-status').textContent).toContain('Not sent');
   expect(get('sales-filter-period').textContent).toContain('Last Week · 8–14 Jun');
+});
+
+it("writes the filter bar's day as a German device does, and keeps This till", () => {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  const language = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: 'de-DE' });
+  onTestFinished(() => language.mockRestore());
+  reports();
+  expect(get('sales-filter-period').textContent).toBe('Today · Sa 20 Jun');
+  expect(get('sales-filter-register').textContent).toBe('This till');
 });
 
 it('keeps Running total through Closures, a new period and status, and a return to Reports', () => {

@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, type ReactNode } from 'react';
+import { CheckoutTitle } from '@tallyui/components';
 import { Portal } from '@tallyui/primitives';
 import RootLayout from '../app/_layout';
 
@@ -11,8 +12,10 @@ const app = vi.hoisted(() => ({ broken: false, mounts: vi.fn() }));
 function App({ testID }: { testID: string }) {
   if (app.broken) throw new Error('no rate');
   useEffect(() => { app.mounts(testID); }, [testID]);
-  return <div data-testid={testID} />;
+  return <div data-testid={testID}><Title /></div>;
 }
+/** TallyUI writes its time in the language of the provider above it. */
+const Title = () => <CheckoutTitle order={{ id: 'sale-1', customer: null, createdAt: new Date().toISOString() }} />;
 vi.mock('expo-router', () => ({ usePathname: () => pathname, Slot: () => <App testID="slot" />, Stack: () => null }));
 vi.mock('../lib/session-context', () => ({ SessionProvider: ({ children }: { children: ReactNode }) => <div data-testid="session-provider">{children}</div>,
   useSession: () => ({ session: null }) }));
@@ -67,6 +70,18 @@ it('RL-3: phone sheets are told how much of the bottom edge the device keeps', (
   const inset = screen.getByTestId('sheet-inset');
   expect(inset.getAttribute('data-bottom')).toBe('34');
   expect(inset.contains(screen.getByTestId('session-provider'))).toBe(true);
+});
+
+it.each([
+  ['/', 'till', / · \d{2}:\d{2}$/],
+  ['/display', 'slot', / · \d{2}:\d{2}\s[AP]M$/],
+])('RL-4: on a German device %s writes the time in the %s and its dialogs as %s', (path, testID, time) => {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ ...options, locale: 'de-DE' });
+  pathname = path;
+  render(<><RootLayout /><Portal name="dialog"><div data-testid="dialog"><Title /></div></Portal></>);
+  expect(screen.getByTestId(testID).textContent).toMatch(time);
+  expect(screen.getByTestId('dialog').textContent).toMatch(time);
 });
 
 describe.each([['/', 'till', 'no rate'], ['/display', 'slot', undefined]])('something throws on %s', (path, testID, reason) => {
