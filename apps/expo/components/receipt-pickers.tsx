@@ -36,7 +36,7 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPri
   return <View dataSet={{ print: 'hide' }} style={{ paddingTop: topInset + 16 }} className="w-full gap-2 px-3">
     {row('Template', <Select value={{ value: template.id, label: template.name }}
       onValueChange={(option) => { if (option) onTemplateChange(option.value as ReceiptTemplateId); }}>
-      <SelectTrigger testID="receipt-template-select" accessibilityLabel="Template" className="min-h-12"><SelectValue placeholder="Template" /></SelectTrigger>
+      <SelectTrigger testID="receipt-template-select" accessibilityLabel="Template" className="min-h-12"><SelectValue placeholder="Template" className="text-foreground" /></SelectTrigger>
       <SelectContent>
         {RECEIPT_TEMPLATES.map((t) => <SelectItem key={t.id} testID={`receipt-template-option-${t.id}`} value={t.id} label={t.name} className="min-h-12">
           <Text>{t.name}</Text>
@@ -45,7 +45,7 @@ export function ReceiptPickers({ templateId, onTemplateChange, printers, autoPri
     </Select>)}
     {row('Printer', <Select value={{ value: picked ? printer.id : '', label: picked ? name : `Auto — ${name}` }}
       onValueChange={(option) => { if (option) onPrinterChange?.(option.value || null); }}>
-      <SelectTrigger testID="receipt-printer-select" accessibilityLabel="Printer" className="min-h-12"><SelectValue placeholder="Printer" /></SelectTrigger>
+      <SelectTrigger testID="receipt-printer-select" accessibilityLabel="Printer" className="min-h-12"><SelectValue placeholder="Printer" className="text-foreground" /></SelectTrigger>
       <SelectContent>
         <SelectItem testID="receipt-printer-auto" value="" label="Auto" className="min-h-12"><Text>Auto</Text></SelectItem>
         {listed.map((p) => {

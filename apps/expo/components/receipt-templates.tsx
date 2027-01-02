@@ -34,7 +34,7 @@ function TemplatePrinterSelect({ session, template, printers, stacked, children 
   const choose = (id: string | null) => { if (id !== printerId) show(save(id)); };
   return <><View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
     <Select value={{ value: chosen?.id ?? '', label: chosen ? printerLabel(chosen) : auto }} onValueChange={(option) => { if (option) choose(option.value || null); }}>
-      <SelectTrigger testID={testID} accessibilityLabel={`Printer for ${template.name}`}><SelectValue placeholder="Printer" /></SelectTrigger>
+      <SelectTrigger testID={testID} accessibilityLabel={`Printer for ${template.name}`}><SelectValue placeholder="Printer" className="text-foreground" /></SelectTrigger>
       <SelectContent>
         <SelectItem testID={`${testID}-option-auto`} value="" label={auto}><Text>{auto}</Text></SelectItem>
         {listed.map((profile) => <SelectItem key={profile.id} testID={`${testID}-option-${profile.id}`} value={profile.id} label={printerLabel(profile)}>
@@ -56,7 +56,7 @@ function DefaultTemplateRow({ session, stacked }: { session: Session; stacked: b
   const select = <><View className={stacked ? 'w-56 max-w-full' : 'w-64 max-w-full'}>
     <Select value={{ value: templateId, label: DEFAULT_TEMPLATES.find((template) => template.id === templateId)!.name }}
       onValueChange={(option) => { if (option) choose(option.value as ReceiptTemplateId); }}>
-      <SelectTrigger testID={testID} accessibilityLabel="Default template"><SelectValue placeholder="Template" /></SelectTrigger>
+      <SelectTrigger testID={testID} accessibilityLabel="Default template"><SelectValue placeholder="Template" className="text-foreground" /></SelectTrigger>
       <SelectContent>
         {DEFAULT_TEMPLATES.map(({ id, name }) => <SelectItem key={id} testID={`${testID}-option-${id}`} value={id} label={name}><Text>{name}</Text></SelectItem>)}
       </SelectContent>
