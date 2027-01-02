@@ -159,16 +159,17 @@ const order = { status: 'completed', placedAt: '2026-11-20T09:00:00.000Z', curre
 it.each([['Orders', Orders, 'orders-scroll'], ['Customers', Customers, 'customers-list'], ['Coupons', Coupons, 'coupons-list'],
 ] as const)('brings %s back to its place, but not for another search', async (name, Area, list) => {
   session.capabilities!.pluginContract = 33; // Coupons come in pages.
-  // Three pages of one row; `pages` is what the area asked for.
+  // Three pages of one row; `pages` is what the area's own list asked for. Orders reads customers and codes too.
   const pages: number[] = [];
-  listOrders.mockImplementation(async (_context, { page }) => { pages.push(page);
+  const asked = (area: string, page: number) => { if (area === name) pages.push(page); };
+  listOrders.mockImplementation(async (_context, { page }) => { asked('Orders', page);
     return { orders: [{ ...order, id: `order_${page}`, reference: String(page) }], hasMore: page < 3, total: 3 }; });
-  searchCustomersPage.mockImplementation(async (_context, _query, { page }) => { pages.push(page);
+  searchCustomersPage.mockImplementation(async (_context, _query, { page }) => { asked('Customers', page);
     return { customers: [{ id: `cus_${page}`, name: `Ada ${page}` }], total: 3 }; });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     if (!url.includes('/promotions?all=true')) return new Response('{}', { status: 404 });
     const offset = Number(new URL(url).searchParams.get('offset'));
-    if (name === 'Coupons') pages.push(offset + 1); // Orders reads the codes too.
+    asked('Coupons', offset + 1);
     return Response.json({ coupons: [{ id: `promo_${offset}`, code: `CODE${offset}`, label: null, type: 'fixed', value: 500, currency: 'eur', endsAt: null }],
       limit: 100, truncated: offset < 2, count: 3, offset });
   }));
