@@ -74,8 +74,8 @@ export function priceStoreCredit(input: PriceRefundInput, credit: StoreCreditInp
   const { openStoreCreditMinor, openPaymentMinor } = request
   if (takesRest && (openStoreCreditMinor === undefined || openPaymentMinor === undefined)) {
     const major = (minor: number) => minorToMajor(minor, input.decimals ?? 2)
-    return refuse(`After this refund ${major(open.openStoreCreditMinor)} stays open as store credit${open.openPaymentMinor
-      ? ` and ${major(open.openPaymentMinor)} stays open on the payment` : ''}. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again.`,
+    return refuse(`This leaves ${major(open.openStoreCreditMinor)} open as store credit${open.openPaymentMinor
+      ? ` and ${major(open.openPaymentMinor)} open on the payment` : ''}. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again.`,
     { state: 'store_credit_open', ...open })
   }
   const message = request.shippingMinor > shippingLeftMinor ? 'The shipping refunded is more than the order has left to refund.'

@@ -90,9 +90,9 @@ describe('a refund of an order part-paid with store credit, once everything left
 
   it('row 26: the refusal names the open amount in the currency’s own digits', () => {
     const yen = price({ decimals: 0, credit: 10, card: 15, lines: [line('A', 2, [17, 3]), line('B', 1, [4, 1])] }, { totalMinor: 15 })
-    expect(yen).toMatchObject({ error: { message: expect.stringContaining('After this refund 10 stays open as store credit.') } })
+    expect(yen).toMatchObject({ error: { message: expect.stringContaining('This leaves 10 open as store credit.') } })
     const dinar = price({ decimals: 3, credit: 10000, card: 15000, lines: [line('A', 2, [16807, 3193]), line('B', 1, [4202, 798])] }, { totalMinor: 15000 })
-    expect(dinar).toMatchObject({ error: { message: expect.stringContaining('After this refund 10.000 stays open as store credit.') } })
+    expect(dinar).toMatchObject({ error: { message: expect.stringContaining('This leaves 10.000 open as store credit.') } })
   })
 })
 
@@ -135,6 +135,12 @@ describe('what an order part-paid with store credit refuses', () => {
     expect(refusal({ ...waiting, cardLeft: 1000, earlier: [earlierRow({ B: [1, 420, 80] }, 500)] }, { lines: ask({ A: 2 }), totalMinor: 1000 })).toMatchObject({ ok: true, totalMinor: 1000 })
   })
 
+  it('a unit refunded at the till and received counts once', () => {
+    const oneBack = { returned: { A: 1 }, cardLeft: 300, earlier: [earlierRow({ A: [1, 840, 160] }, 1200)] }
+    expect(refusal(oneBack, { lines: ask({ B: 1 }), totalMinor: 300 })).toMatchObject({ data: { state: 'store_credit' } })
+    expect(refusal(oneBack, { lines: ask({ A: 1, B: 1 }), totalMinor: 300 })).toMatchObject({ ok: true, totalMinor: 300 })
+  })
+
   it('row 23: an item added later in Admin is not in the request', () => {
     const lines = [line('A', 2, GOODS.incl.A), line('B', 1, GOODS.incl.B), line('C', 1, [84, 16])]
     expect(refusal({ lines }, { totalMinor: 1500 })).toMatchObject({ data: { state: 'store_credit' } })
@@ -164,7 +170,7 @@ describe('what an order part-paid with store credit refuses', () => {
     const right = { lines: allBack, totalMinor: 1500 }
     for (const given of [{}, { openStoreCreditMinor: 1000 }, { openPaymentMinor: 0 }]) {
       expect(price({}, { ...right, ...given })).toEqual({ ok: false, error: { code: 'order_state', data: { state: 'store_credit_open', ...open }, message:
-        "After this refund 10.00 stays open as store credit. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again." } })
+        "This leaves 10.00 open as store credit. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again." } })
     }
     for (const given of [{ openStoreCreditMinor: 999, openPaymentMinor: 0 }, { openStoreCreditMinor: 1000, openPaymentMinor: 1 }]) {
       expect(price({}, { ...right, ...given })).toMatchObject({ error: { code: 'amount_mismatch', data: { expectedMinor: 1500, serverMinor: 1500, ...open } } })
@@ -174,7 +180,7 @@ describe('what an order part-paid with store credit refuses', () => {
 
   it('names an amount that stays open on the payment too', () => {
     expect(price({ credit: 200, returned: { B: 1 } }, { lines: ask({ A: 2 }), totalMinor: 2000 })).toMatchObject({ error: { message:
-      expect.stringContaining('2.00 stays open as store credit and 3.00 stays open on the payment.') } })
+      expect.stringContaining('This leaves 2.00 open as store credit and 3.00 open on the payment.') } })
   })
 })
 

@@ -3807,7 +3807,7 @@ medusaIntegrationTestRunner({
         const over = back(web, all, 1501)
         expect((await post([over])).data.results).toEqual([rejected(over.id, { code: 'amount_mismatch', data: { expectedMinor: 1501, serverMinor: 1500, ...open } })])
 
-        const message = "After this refund 10.00 stays open as store credit. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again."
+        const message = "This leaves 10.00 open as store credit. Settle that in Medusa Admin. This till can't show the amount yet: update the app, then refund again."
         const error = { code: 'order_state', message, data: { state: 'store_credit_open', ...open } }
         const old = { ...back(web, all, 1500, {}), version: 1 }, one = back(web, all, 1500, { openStoreCreditMinor: 1000 })
         expect((await post([old, one])).data.results).toEqual([rejected(old.id, error), rejected(one.id, error)])
