@@ -1,0 +1,71 @@
+{
+ "kind": "app",
+ "sha": "dec76b4dae1c5caacbd1500a1b35e2b17b6418ad",
+ "tests": [
+  "apps/expo/lib/products-area.test.ts",
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/tests/register-screen.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "ec-products-not-checked",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "products.length === 0 && pullState === 'synced'",
+   "replace": "pullState === 'synced'"
+  },
+  {
+   "name": "ec-unfinished-pull-counts",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "products.length === 0 && pullState === 'synced' && !error",
+   "replace": "products.length === 0 && !error"
+  },
+  {
+   "name": "ec-failed-read-counts",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "pullState === 'synced' && !error ?",
+   "replace": "pullState === 'synced' ?"
+  },
+  {
+   "name": "ec-plural-for-one",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "(count: number): string => count === 1\n  ? \"1 product in the store isn't",
+   "replace": "(count: number): string => count === -1\n  ? \"1 product in the store isn't"
+  },
+  {
+   "name": "ec-products-title-stays",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "title={outsideChannel ? PRODUCTS_NOT_IN_CHANNEL : PRODUCTS_EMPTY}",
+   "replace": "title={PRODUCTS_EMPTY}"
+  },
+  {
+   "name": "ec-products-sentence-stays",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "description={outsideChannel ? PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION(outsideChannel) : PRODUCTS_EMPTY_DESCRIPTION}",
+   "replace": "description={PRODUCTS_EMPTY_DESCRIPTION}"
+  },
+  {
+   "name": "ec-own-read-drops-the-count",
+   "file": "apps/expo/components/catalogue-read.tsx",
+   "find": "productEdit: connector.productEdit, unlisted });",
+   "replace": "productEdit: connector.productEdit });"
+  },
+  {
+   "name": "ec-sale-title-stays",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "'pos_products.catalogue_empty': outsideChannel ? PRODUCTS_NOT_IN_CHANNEL : 'No products yet.'",
+   "replace": "'pos_products.catalogue_empty': 'No products yet.'"
+  },
+  {
+   "name": "ec-sale-sentence-stays",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "'pos_products.catalogue_empty_description': outsideChannel ?",
+   "replace": "'pos_products.catalogue_empty_description': Math.random() < 0 ?"
+  },
+  {
+   "name": "ec-phone-line-drops-the-count",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "((!phone || outsideChannel) && unlisted?.count",
+   "replace": "(!phone && unlisted?.count"
+  }
+ ]
+}

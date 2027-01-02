@@ -1,0 +1,39 @@
+{
+ "kind": "app",
+ "sha": "ca054ed5ef123265fa84e97b18d26a23a06f5a36",
+ "tests": [
+  "apps/expo/lib/closure-history.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "fo-any-message-is-empty",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "'message' in refusal && refusal.message === 'Unknown register')",
+   "replace": "'message' in refusal)"
+  },
+  {
+   "name": "fo-more-stays-true",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "return { closures: [], more: false };",
+   "replace": "return { closures: [], more: true };"
+  },
+  {
+   "name": "fo-every-404-is-empty",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "if (typeof refusal === 'object' && refusal !== null && 'message' in refusal && refusal.message === 'Unknown register')",
+   "replace": "if (refusal !== undefined)"
+  },
+  {
+   "name": "fo-every-status",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "if (response.status === 404) {",
+   "replace": "if (response.status >= 404) {"
+  },
+  {
+   "name": "fo-not-json-throws",
+   "file": "apps/expo/lib/closure-history.ts",
+   "find": "const refusal: unknown = await response.json().catch(() => null);",
+   "replace": "const refusal: unknown = await response.json();"
+  }
+ ]
+}
