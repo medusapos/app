@@ -435,6 +435,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   // waits while an earlier sale's save is in flight after Continue: RxDB's close would wait on its write (#85 review).
   // Sign out and hand-over also wait for park, resume or switchSale to finish before unmounting the sale.
   const signOutLocked = sale.saving || sale.switching || savesInFlight > 0;
+  // With nothing to keep, sign-out doesn't ask useSale: it would throw while the drafts are not open, and refuse during a close.
+  const saleToKeep = sale.stage.kind !== 'receipt'
+    && !!(sale.order.lineItems.length || sale.order.fees?.length || sale.order.shipping?.length);
   const lockMessage = sale.saving ? SALE_SAVING : sale.switching ? SALE_SWITCHING : EARLIER_SALE_SAVING;
   // The session's sale hold (ADR 0015): every sign-out waits while saving; automatic ones (a 401, a failed refresh)
   // also wait for the receipt to clear. Released on unmount without running a pending sign-out: whichever release
@@ -1369,7 +1372,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         outbox={summarizeOutboxHealth(outboxState, registerOutbox.state)} parkedSales={parked.length} paidMinor={capturedMinor(sale.order.payments)}
         open={userSheetOpen} onOpenChange={setUserSheetOpen} onRegister={countAtGate ? openGateFromSheet : () => setPanelOpen(true)}
         onChooseRegister={openGateFromSheet}
-        signOut={signOut} signOutLocked={signOutLocked} lockMessage={lockMessage} />
+        signOut={signOut} parkSale={saleToKeep ? () => switchSale(null) : undefined} signOutLocked={signOutLocked} lockMessage={lockMessage} />
       <RegisterClosedSheet currency={pricing.currency} store={receiptStore} />
       {connector.createCustomer && <NewCustomerDialog open={newCustomerOpen && sale.stage.kind === 'cart'} onOpenChange={setNewCustomerOpen}
         defaultCountry={settings.location.countryCode}
