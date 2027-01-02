@@ -1,0 +1,29 @@
+{
+ "kind": "app",
+ "sha": "cf75014538e9ed0366e58d6bc33560be4cee474e",
+ "tests": [
+  "apps/expo/tests/report-refunds-day.test.tsx",
+  "apps/expo/tests/reread-regions.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "tw-quiet-never-shown",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "quiet.state === 'ready' ? 1 - pass.shown : pass.shown",
+   "replace": "quiet.state === 'ready' && !shown ? 1 - pass.shown : pass.shown"
+  },
+  {
+   "name": "tw-incomplete-never-again",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "|| shown.incomplete) && Date.now() - started.current < LONG_REFRESH_MS) return;",
+   "replace": "|| shown.incomplete) && Date.now() > 0) return;"
+  },
+  {
+   "name": "tw-always-incomplete",
+   "file": "apps/expo/lib/report-refunds.ts",
+   "find": "incomplete: older?.found?.incomplete ?? false",
+   "replace": "incomplete: older?.found?.incomplete || unreadable >= 0"
+  }
+ ],
+ "perJob": 4
+}
