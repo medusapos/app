@@ -1,0 +1,34 @@
+{
+ "kind": "app",
+ "sha": "2f8bce278b3bb2b9af296479ff3a0b5567b36496",
+ "tests": [
+  "apps/expo/tests/paid-summary.test.tsx",
+  "apps/expo/tests/split-tender.test.tsx"
+ ],
+ "mutations": [
+  {
+   "name": "ck-phone-english",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "pickList={phone ? <I18nProvider><Cart",
+   "replace": "pickList={phone ? <I18nProvider locale=\"en\"><Cart"
+  },
+  {
+   "name": "ck-wide-english",
+   "file": "apps/expo/components/sale-screen.tsx",
+   "find": "<I18nProvider><Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}\n",
+   "replace": "<I18nProvider locale=\"en\"><Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}\n"
+  },
+  {
+   "name": "ck-paid-english",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "<I18nProvider><CheckoutTitle",
+   "replace": "<I18nProvider locale=\"en\"><CheckoutTitle"
+  },
+  {
+   "name": "ck-paid-no-hour12",
+   "file": "apps/expo/components/paid-summary.tsx",
+   "find": "<CheckoutTitle testID=\"paid-summary-title\" hour12={hour12}",
+   "replace": "<CheckoutTitle testID=\"paid-summary-title\""
+  }
+ ]
+}
