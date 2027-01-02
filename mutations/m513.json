@@ -1,0 +1,18 @@
+{
+ "kind": "plugin",
+ "sha": "5bced2aa403a4137b0a38e83da146618e3705bf9",
+ "suite": "http",
+ "tests": [
+  "refund-added-shipping"
+ ],
+ "perJob": 1,
+ "mutations": [
+  {
+   "name": "meas92",
+   "file": "packages/medusa-plugin/src/workflows/tally-order-refund/execute.ts",
+   "find": "MathBN.gt((item.raw_unit_price as unknown as Raw)?.value ?? row.unit_price, row.unit_price)",
+   "replace": "(Math.random() < 0)"
+  }
+ ],
+ "testName": "measure versions"
+}
