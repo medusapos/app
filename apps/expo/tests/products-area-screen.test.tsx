@@ -495,6 +495,33 @@ describe('ProductsAreaScreen', () => {
     expect(screen.queryByText(/No products match/)).toBeNull();
   });
 
+  it("says the store's products are in another sales channel, and not for a search or an unfinished pull", () => {
+    sessionState.session = session;
+    const empty = { products: [], pullState: 'synced' as const, unlisted: { count: 12, stale: false } };
+    publishCatalogue(sale(empty));
+    mount();
+    expect(screen.getByText('No products in this sales channel')).toBeTruthy();
+    expect(screen.getByTestId('products-empty-description').textContent)
+      .toBe("12 products in the store aren't in this till's sales channel. Add them to the channel in Medusa Admin.");
+    act(() => publishCatalogue(sale({ ...empty, pullState: 'offline' })));
+    expect(screen.getByText(PRODUCTS_EMPTY)).toBeTruthy();
+    act(() => publishCatalogue(sale(empty)));
+    fireEvent.change(screen.getByTestId('products-search'), { target: { value: 'hat' } });
+    expect(screen.getByTestId('products-no-match')).toBeTruthy();
+    expect(screen.queryByText('No products in this sales channel')).toBeNull();
+  });
+
+  it('names the channel from its own read once the count arrives, while no Sale holds a catalogue', async () => {
+    sessionState.session = session;
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'synced' }));
+    const view = await mountRead();
+    expect(screen.getByText(PRODUCTS_EMPTY)).toBeTruthy();
+    vi.mocked(useReplicatedProducts).mockReturnValue(replicated({ state: 'synced', unlisted: { count: 1, stale: false } }));
+    act(() => view.rerender(<><ProductsAreaScreen /><PortalHost /></>));
+    expect(screen.getByTestId('products-empty-description').textContent)
+      .toBe("1 product in the store isn't in this till's sales channel. Add it to the channel in Medusa Admin.");
+  });
+
   it('shows loading rows for an unmatched search until sync ends or a match arrives', () => {
     sessionState.session = session;
     const partial = sale({ products: [products[1]], syncing: true });

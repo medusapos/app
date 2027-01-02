@@ -44,7 +44,6 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **An opened closure says its store, register, times and cashier** instead of its number twice.
 - **The Open register card scrolls on a low screen,** such as a phone held sideways, so its button can always be reached.
 - **Coupon codes, surnames and dates stay in one piece on a tablet.**
-- **The Products list shows stock counts and regular prices whole on an upright tablet.** Before, a stock of 40 read "4.".
 - **All, Open and Closed above the closures look like the app's other tabs.**
 - **A closed register shows its last drawer count in Reports:** expected, counted and the drawer result. A register that counts blind shows no figures. On a phone the button has its own row.
 - **On a phone, the browser's Back on the cart shows Products,** and a reload keeps the cart open. On the demo site a reload still shows Products.
@@ -166,6 +165,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A web order's refund names the one payment it goes to.** When a web order has several payments, the refund goes to the oldest, and the till now names only that one. Needs the new plugin version. (#2263)
 - **The cash drawer can open for a Paid in or a Paid out.** Turn on **Open the cash drawer for Paid in and Paid out** in Cart Settings; it is off until you do. Cart Settings then names the printer that opens the drawer, with a button to Settings › Printing. The drawer opens after the movement is recorded. If it doesn't open, the movement still stands and the message has an **Open drawer** button to try again.
 - **Products says plainly when the catalogue could not load, and offers Retry.** Before, it could show the store's raw error with no button. Retry, and the sync button after a failed sync, now ask the store at once.
+- **The Products list shows stock counts and regular prices whole on an upright tablet.** Before, a stock of 40 read "4.".
 - **While the drawer is being counted, the register's controls take you to the count.** The register line in Reports, **Register ›** at the top of the POS and "back to the count" in your name's sheet now open the count. Before, they opened the register panel, where Close register could only fail. Closing the register from Reports goes to the count too.
 - **A slower barcode scanner works in Firefox on Windows.** Firefox there gives the time of each key in coarse steps, so the till could take a scan for typing and add nothing. On a busy page a scan can still be missed, less often than before.
 - **A list no longer loads forever when the store doesn't answer.** Orders, Customers, Closures and Reports, and the customer search in the cart, now stop waiting after 30 seconds and say that they couldn't be loaded, so you can try again.
@@ -178,6 +178,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A coupon check the store couldn't finish no longer blames the connection.** When the store answers with an error, refuses the sign-in or takes too long, the till says "Couldn't check the coupon. Try again." Before, it said that coupons need a connection.
 - **Open orders also lists other cashiers' sales.** When another cashier has left an open sale on this device, the sale count stays in view and its list shows that sale under "Other cashiers", with the cashier's name. It is there to see only: the cashier who started the sale is still the one who can open it from there.
 - **Signing out keeps the sale on screen for you.** Sign out, a hand-over to another cashier and **Another account** now park an unfinished sale under your name first. The next cashier starts with an empty sale, and yours is under Open orders when you sign in again on this till. The question before signing out counts it. If the sale can't be parked, for example at Checkout, you stay signed in and the sheet says why. An expired sign-in doesn't park anything: as before, the sale comes back after the next sign-in if it was begun with the register open.
+- **An empty catalogue says when the products are in another sales channel.** When the store has products but none is in this till's sales channel, the sale screen and Products say how many there are and that you add them to the channel in Medusa Admin. Before, both only said "No products yet".
 
 ## Register figures
 

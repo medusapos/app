@@ -41,7 +41,7 @@ import {
   filterProductAreaRows, filterProductAreaRowsByCategory, filterProductAreaRowsByTag, filterProductAreaRowsByStockStatus,
   filterProductAreaRowsOnSale, listProductTags, productAreaItems, productAreaPlaceItems, productAreaProducts,
   productAreaRows, productAreaStockLine, productTypeIds, productsAdminNote, PRODUCTS_EMPTY, PRODUCTS_IN_STOCK_LABEL, PRODUCTS_LOADING, PRODUCTS_LOAD_FAILED, PRODUCTS_NONE_MATCH,
-  PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
+  emptyChannelCount, PRODUCTS_EMPTY_DESCRIPTION, PRODUCTS_NOT_IN_CHANNEL, PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION, PRODUCTS_ON_SALE_LABEL, PRODUCTS_STOCK_FILTER_OPTIONS,
   PRODUCTS_SHOWING, PRODUCTS_VARIATIONS, STOCK_STATUS_DOTS, STOCK_STATUS_LABELS,
   filterProductAreaRowsByCollection, listProductCollections, productCollectionIds, searchOpensProduct, variationsFooterAt,
   type ProductAreaItem, type ProductAreaRow, type ProductTag,
@@ -753,6 +753,7 @@ export default function ProductsAreaScreen() {
   const parts = [query && `“${query}”`, PRODUCTS_STOCK_FILTER_OPTIONS.find((option) => option.value === stockStatus)?.label,
     ...(place ? [] : [onSaleOnly && PRODUCTS_ON_SALE_LABEL,
       ...activeCategoryIds.map((id) => categoryNames.get(id)), activeTag?.value, activeCollection?.value])].filter((part): part is string => !!part);
+  const outsideChannel = ready ? emptyChannelCount(ready) : 0;
   const emptyState = query || (!optionsEmptiedPlace && parts.length) ? <View className="items-center gap-2 py-12">
     <SearchIcon size={32} className="text-muted-foreground" />
     <Text className="text-center text-foreground" testID="products-no-match">{PRODUCTS_NONE_MATCH(place ? place.variants.length : total, parts)}</Text>
@@ -761,7 +762,8 @@ export default function ProductsAreaScreen() {
       resetFilters();
     }}><Text className="text-muted-foreground">Clear filters</Text></Button>
   </View> : optionsEmptiedPlace ? <Text className="text-center text-muted-foreground">{PRODUCTS_NONE_WITH_OPTIONS}</Text>
-    : <EmptyState testID="products-empty" title={PRODUCTS_EMPTY} description={PRODUCTS_EMPTY_DESCRIPTION} />;
+    : <EmptyState testID="products-empty" title={outsideChannel ? PRODUCTS_NOT_IN_CHANNEL : PRODUCTS_EMPTY}
+      description={outsideChannel ? PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION(outsideChannel) : PRODUCTS_EMPTY_DESCRIPTION} />;
   // As in v2, the option band sits under the tablet's column heads, above the phone list, and on top when nothing matches.
   const filters = place && (place.optionFilters.length || showPlaceSearch) ? { filterSlot: <View
     testID="products-place-options" className="min-h-9 flex-row flex-wrap items-center gap-2">

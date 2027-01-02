@@ -1,6 +1,7 @@
 import { formatMoney, resolvePrice, resolvePriceRange, type Money, type ProductTraits, type StockLevel, type StoreSettings } from '@tallyui/core';
 import { catalogueEntries, createTaxContext, productCategories, sortProducts, taxFiguresForBasket, taxProviderProps,
   type ProductSort, type ProductSortValue, type TaxContext } from '@tallyui/pos';
+import type { CatalogueSnapshot } from './catalogue-snapshot';
 import { matchesWords } from './search-words';
 
 export type ProductAreaRow = {
@@ -143,6 +144,15 @@ export const PRODUCTS_LOADING = 'Loading the catalogue…';
 export const PRODUCTS_LOAD_FAILED = 'The catalogue could not load.';
 export const PRODUCTS_EMPTY = 'No products yet';
 export const PRODUCTS_EMPTY_DESCRIPTION = 'Products you add to the store will appear here.';
+export const PRODUCTS_NOT_IN_CHANNEL = 'No products in this sales channel';
+export const PRODUCTS_NOT_IN_CHANNEL_DESCRIPTION = (count: number): string => count === 1
+  ? "1 product in the store isn't in this till's sales channel. Add it to the channel in Medusa Admin."
+  : `${count.toLocaleString()} products in the store aren't in this till's sales channel. Add them to the channel in Medusa Admin.`;
+/** How many store products the till's sales channel leaves out when that is why its catalogue is empty, else 0. */
+export function emptyChannelCount({ products, pullState, error, unlisted }:
+  Pick<CatalogueSnapshot, 'products' | 'pullState' | 'error' | 'unlisted'>): number {
+  return products.length === 0 && pullState === 'synced' && !error ? unlisted?.count ?? 0 : 0;
+}
 export const PRODUCTS_NONE_MATCH = (total: number, parts: string[]): string =>
   total === 1 ? `The only product doesn't match ${parts.join(', ')}` : `None of the ${total.toLocaleString()} products match ${parts.join(', ')}`;
 export const PRODUCTS_IN_STOCK_LABEL = 'In Stock';

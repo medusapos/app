@@ -1796,6 +1796,72 @@ describe('the catalogue status line', () => {
   });
 });
 
+describe('an empty sales channel', () => {
+  const replicated = (over: Partial<ReturnType<typeof useReplicatedProducts>>) => vi.mocked(useReplicatedProducts).mockReturnValue({
+    products: [], state: 'synced', error: null, lastSyncedAt: new Date(), stockOverlay: undefined, lastStockCheckAt: null,
+    reconcileStock: vi.fn(async () => {}), pullNotice: undefined, resumePull: vi.fn(), syncNow: vi.fn(), clearAndRefresh: vi.fn(),
+    unlisted: { count: 12, stale: false }, ...over });
+  const sentence = "12 products in the store aren't in this till's sales channel. Add them to the channel in Medusa Admin.";
+  const emptyText = () => screen.getByTestId('catalogue-empty').textContent;
+  const expectChannel = () => {
+    expect(emptyText()).toContain('No products in this sales channel');
+    expect(emptyText()).toContain(sentence);
+    expect(emptyText()).not.toContain('No products yet.');
+    expect(screen.queryByText('Products you add to the store will appear here.')).toBeNull();
+  };
+  const expectPlain = () => {
+    expect(emptyText()).toContain('No products yet.');
+    expect(screen.getByText('Products you add to the store will appear here.')).toBeTruthy();
+    expect(emptyText()).not.toContain('sales channel');
+  };
+  const tree = () => <SessionProvider><RegisterProvider orders={store.orders} deviceId="test-device"><ProductsScreen /></RegisterProvider><PortalHost /></SessionProvider>;
+  const settled = () => waitFor(() => expect(headerState()).toBe('Choose register'));
+
+  it.each([1280, 360])('at %i names the channel in the empty text and the status line', async (width) => {
+    setWindowWidth(width);
+    replicated({});
+    await mount();
+    await settled();
+    expectChannel();
+    expect(screen.getByTestId('catalogue-status-row').textContent).toContain('0 products · 12 not sold in this channel');
+  });
+
+  it('changes the title and the sentence when the count arrives and when it goes, without remounting the catalogue', async () => {
+    replicated({ unlisted: undefined });
+    let view!: ReturnType<typeof render>;
+    await act(async () => { view = render(tree()); });
+    await settled();
+    expectPlain();
+    const search = screen.getByRole('searchbox');
+    replicated({});
+    await act(async () => { view.rerender(tree()); });
+    expectChannel();
+    expect(screen.getByRole('searchbox')).toBe(search);
+    replicated({ unlisted: { count: 0, stale: false } });
+    await act(async () => { view.rerender(tree()); });
+    expectPlain();
+    expect(screen.getByRole('searchbox')).toBe(search);
+  });
+
+  it.each([1280, 360])('at %i keeps the plain text with nothing outside the channel', async (width) => {
+    setWindowWidth(width);
+    replicated({ unlisted: { count: 0, stale: false } });
+    await mount();
+    await settled();
+    expectPlain();
+    expect(screen.getByTestId('catalogue-status-row').textContent).not.toContain('not sold in this channel');
+  });
+
+  it('keeps the no-match text for a search', async () => {
+    replicated({});
+    await mount();
+    await settled();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'hat' } });
+    await waitFor(() => expect(emptyText()).toContain('hat'));
+    expect(emptyText()).not.toContain(sentence);
+  });
+});
+
 // The #88 review.
 describe('the tender gate', () => {
   const SALE_WARNINGS = 'register-test-sale-warnings';
