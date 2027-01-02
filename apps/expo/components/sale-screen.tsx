@@ -21,7 +21,7 @@ import {
 import { AccountButton } from '../components/account-button';
 import { customerSafeSale } from '../lib/customer-display';
 import { useCustomerDisplay } from '../lib/customer-display-context';
-import { FrameMenuButton, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge } from '../components/app-frame';
+import { FrameMenuButton, frameStep, sessionAccount, useFrameAccountOpenRequest, useFrameAccountPublisher, useFrameBadge, useFrameMenu } from '../components/app-frame';
 import { CartAddMenu } from '../components/cart-add-menu';
 import { CartNoteRow, CartNoteSheet } from '../components/cart-note';
 import { CartSettingsButton } from '../components/cart-settings';
@@ -796,8 +796,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         onTaken={online ? undefined : (id) => setOfflineLegs((legs) => ({ ...legs,
           [sale.order.id]: new Set(legs[sale.order.id]).add(id) }))}
         offline={!online} settlesLater={settlesLater} beforeTake={online ? undefined : confirmOfflineTake}
-        pickList={phone ? <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
-          picker={tender.picker} orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }} /> : undefined} />
+        pickList={phone ? <I18nProvider><Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false}
+          picker={tender.picker} orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }} /></I18nProvider> : undefined} />
       <ConfirmDialog open={offlineTake !== null} onOpenChange={(open) => { if (!open) settleOfflineTake(false); }}
         tone="default" testID="tender-offline-confirm" onConfirm={() => settleOfflineTake(true)}
         title={offlineTake ? `Take ${offlineTake.amount} in ${offlineTake.method} while offline?` : ''}
@@ -1293,6 +1293,7 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     </View>
   </View> : null;
   const phoneTender = phone && sale.stage.kind === 'tender';
+  const frameMenu = useFrameMenu();
   const headerTitle = phoneTender ? `Checkout Order ${orderReference(sale.order)}` : storeRegisterTitle(storeName, boundRegisterId, registerName);
   const showColumnHeader = !phone && (sale.stage.kind === 'receipt' || sale.stage.kind === 'tender');
   // pr-4 mirrors the title's own left inset (Header.js's marginHorizontal: 16); min-h-11 keeps each a 44 px target.
@@ -1356,12 +1357,12 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
   const tillEnd = <View className="flex-1 border-t border-border bg-card">
     {columnHeader}
     {sale.stage.kind === 'cart' ? cart : <View testID="tender-order-summary" className="flex-1 min-h-0">
-      <Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
+      <I18nProvider><Cart sale={tenderCartSale} taxLabel={taxLabel} columns={cartSettings.settings.columns} orderActions={false} picker={tender.picker}
         orderDiscountChips={false} showTotal={false} checkoutTitle={{ hour12 }}
         afterSubtotal={<><OrderDiscountRow sale={tenderCartSale} readOnly />
           {couponsEnabled(session.capabilities) ? <AppliedCoupons sale={tenderCartSale} readOnly /> : null}</>}
         couponDiscountMinor={couponDiscountMinor(sale.order) + orderDiscountInRowMinor(sale.order)}
-        tenderLedger={{ methods, drivers, approveRelease, confirmVoid: true, readOnlyLines: true, legNote }} />
+        tenderLedger={{ methods, drivers, approveRelease, confirmVoid: true, readOnlyLines: true, legNote }} /></I18nProvider>
     </View>}
   </View>;
   return (
@@ -1376,7 +1377,8 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         title: headerTitle, headerShown: !showColumnHeader,
         // React Navigation sizes the title for a 52 px right button; the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
-        ...{ headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } },
+        // Without the menu button, React Navigation's 4 px start would leave the title left of the content under it.
+        ...{ headerTitleContainerStyle: { flexShrink: 1, ...(frameMenu ? {} : { marginStart: 12 }) }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } },
         // Orders, Reports and Settings are in the app frame (the rail, or on a phone the drawer this button opens).
         headerLeft: () => phoneTender || showColumnHeader ? null : <FrameMenuButton />,
         headerRight: () => showColumnHeader ? null : headerControls,
