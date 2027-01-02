@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PortalHost } from '@tallyui/primitives';
-import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, REGISTER_CLOSING, type PosOrder } from '@tallyui/pos';
+import { INFORMATIONAL_EXTRAS_ORDER_CREATE_VERSION, REGISTER_CLOSING, writeOrderDraft, type PosOrder } from '@tallyui/pos';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ProductsScreen from '../components/sale-screen';
@@ -19,7 +19,7 @@ import { capabilities, storeSettings } from './pos-connector-mock';
 import { openRegisterFixture } from './register-fixture';
 import { setWindowWidth } from './window-width';
 import { fitTabs, installTabLayout, overflowTabs } from './tab-overflow';
-import { cartLineCells } from './tender-pane';
+import { cartLineCells, takeLeg } from './tender-pane';
 import type { StoreOrder } from '@tallyui/core';
 import { requestReopen } from '../lib/reopen-order';
 import { resumeTillSale } from '../lib/till-reopen';
@@ -364,6 +364,76 @@ it('the count hides, and an open list closes, when the tabs fit again', async ()
   await act(async () => { fireEvent.click(screen.getByTestId(`open-sale-tab-${first}`)); });
   await waitFor(() => expect(screen.queryByTestId('open-orders-count')).toBeNull());
   expect(screen.queryByTestId('open-orders-list')).toBeNull();
+});
+
+// Another cashier's sale keeps the count on every strip from its first render, so nothing else closes the list (#2343).
+async function parkForBen() {
+  add(); await newSale();
+  const draft = (await parkedDrafts()).find((doc) => JSON.parse(doc.data).parkedBy !== 'ben@store.test')!;
+  await act(async () => {
+    await draft.incrementalPatch({ data: JSON.stringify({ ...JSON.parse(draft.data), parkedBy: 'ben@store.test' }) });
+  });
+  await waitFor(() => expect(screen.queryByTestId(`open-sale-tab-${draft.id}`)).toBeNull());
+  return draft;
+}
+const click = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+async function openList() {
+  await click('open-orders-count');
+  expect(screen.getByTestId('open-orders-list')).toBeTruthy();
+  expect(screen.queryByTestId('cart-header')).toBeNull();
+}
+function expectCart() {
+  expect(screen.getByTestId('cart-header')).toBeTruthy();
+  expect(screen.queryByTestId('open-orders-list')).toBeNull();
+}
+
+it('New sale on the paid screen shows the cart, not the list that was open there', async () => {
+  await mount();
+  await parkForBen();
+  add();
+  await click('cart-checkout');
+  await act(async () => { takeLeg('cash', '15.00'); });
+  await screen.findByTestId('paid-footer');
+  await openList();
+  await click('paid-new-sale');
+  expectCart();
+  expect(screen.getByTestId('open-orders-count').textContent).toBe('1 ▴');
+});
+
+it('leaving a checkout the shortcut started over the list shows the cart', async () => {
+  const { runShortcut } = await import('../lib/shortcuts');
+  await mount();
+  await parkForBen();
+  add();
+  await openList();
+  await act(async () => { expect(runShortcut('checkout.open')).toBe(true); });
+  expect(screen.getByTestId('tender-pane')).toBeTruthy();
+  await act(async () => { fireEvent.click(button('Back')); });
+  expect(screen.queryByTestId('tender-pane')).toBeNull();
+  expectCart();
+});
+
+it('on a phone, Products and back to Cart shows the cart, not the list', async () => {
+  await mount();
+  await parkForBen();
+  await act(async () => { setWindowWidth(390, 800); });
+  await click('phone-tab-cart');
+  await openList();
+  await click('phone-tab-products');
+  await click('phone-tab-cart');
+  expectCart();
+});
+
+it("an open list stays open and gains the row when another cashier's sale is parked", async () => {
+  await mount();
+  const draft = await parkForBen();
+  await openList();
+  await act(async () => {
+    await writeOrderDraft(drafts(), { ...JSON.parse(draft.data), id: 'ben-2' }, undefined, { parkedBy: 'ben@store.test' });
+  });
+  expect(await screen.findByTestId('open-orders-row-ben-2-cashier')).toBeTruthy();
+  expect(screen.getByTestId(`open-orders-row-${draft.id}-cashier`)).toBeTruthy();
+  expect(screen.getByTestId('open-orders-count').textContent).toBe('2 ▾');
 });
 
 it('shows the added line as a selected Guest · Shirt tab', async () => {

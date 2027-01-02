@@ -483,6 +483,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
     previousStage.current = sale.stage.kind;
   }, [phone, sale.stage.kind]);
   useEffect(() => { if (sale.stage.kind === 'receipt') setCartOpen(false); }, [sale.stage.kind]);
+  // The Open orders list belongs to the screen it was opened on.
+  useEffect(() => { setOrdersListOpen(false); }, [sale.stage.kind]);
+  useEffect(() => { if (phone && !cartOpen) setOrdersListOpen(false); }, [phone, cartOpen]);
   // v2's checkout is a modal over the cart: the chip and its address pin exist only in the cart stage, and so do the
   // customer dropdown, the new-customer dialog, the address dialog and the note dialog, so leaving the cart closes them and a cancelled
   // tender does not reopen them.
