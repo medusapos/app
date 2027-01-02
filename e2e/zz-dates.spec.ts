@@ -1,0 +1,76 @@
+import { expect } from '@playwright/test';
+import { addE2E1, completeSale, openArea, openStoreRegister, signIn, startTender, test } from './helpers';
+import { mkdirSync } from 'node:fs';
+const OUT = 'test-results/shots';
+mkdirSync(OUT, { recursive: true });
+void openStoreRegister;
+
+for (const locale of ['de-DE', 'en-US']) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test(`dates ${locale}`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      const shot = (name: string) => page.screenshot({ path: `${OUT}/${name}-${locale}.png` });
+      const quick = { timeout: 5000 };
+      await signIn(page);
+      await shot('1-sale');
+      const status = page.getByTestId('catalogue-status').first();
+      console.log('PROBE', locale, 'catalogue', await status.textContent(quick).catch(() => 'none'));
+      await status.click(quick).catch(() => {});
+      await page.waitForTimeout(500);
+      await shot('2-catalogue-status');
+      await page.keyboard.press('Escape');
+      await addE2E1(page);
+      await startTender(page);
+      // Part of the amount first, so that the ledger shows a taken payment with its time.
+      await page.getByTestId('tender-split-chip').first().click(quick).catch(() => console.log('PROBE no split chip'));
+      await page.waitForTimeout(400);
+      await shot('3-tender-split');
+      await page.getByTestId('tender-take').click(quick).catch(() => console.log('PROBE no take'));
+      await page.waitForTimeout(800);
+      await shot('4-tender-ledger');
+      console.log('PROBE', locale, 'pane', (await page.getByTestId('tender-pane').first().innerText(quick).catch(() => 'none')).replace(/\n/g, ' | ').slice(0, 500));
+      await page.getByTestId('tender-quick-exact').click(quick).catch(() => {});
+      await page.getByTestId('tender-take').click(quick).catch(() => {});
+      await completeSale(page).catch((error: unknown) => console.log('PROBE complete', String(error).slice(0, 200)));
+      await shot('5-paid');
+      await page.getByRole('button', { name: 'New sale' }).first().click(quick).catch(() => {});
+      await openArea(page, 'Orders');
+      await page.waitForTimeout(2500);
+      await shot('6-orders');
+      console.log('PROBE', locale, 'order row', (await page.locator('[data-order-row]').first().innerText(quick).catch(() => 'none')).replace(/\n/g, ' | ').slice(0, 300));
+      await page.getByRole('button', { name: /date|datum|any time|period/i }).first().click(quick).catch(() => console.log('PROBE no date filter'));
+      await page.waitForTimeout(600);
+      await shot('7-orders-date-filter');
+      await page.getByText(/custom/i).first().click(quick).catch(() => console.log('PROBE no custom'));
+      await page.waitForTimeout(600);
+      await shot('8-orders-calendar');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: /^Open order / }).first().click(quick).catch(() => console.log('PROBE no order'));
+      await page.waitForTimeout(1200);
+      await shot('9-order-sheet');
+      await page.keyboard.press('Escape');
+      await openArea(page, 'Reports');
+      await page.waitForTimeout(2500);
+      await shot('10-reports');
+      await page.getByTestId('sales-filter-period').first().click(quick).catch(() => console.log('PROBE no period'));
+      await page.waitForTimeout(600);
+      await shot('11-reports-period');
+      await page.getByText(/custom/i).first().click(quick).catch(() => console.log('PROBE no custom in reports'));
+      await page.waitForTimeout(600);
+      await shot('12-reports-calendar');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await page.getByTestId('register-strip-open-closures').first().click(quick).catch(() => console.log('PROBE no closures link'));
+      await page.waitForTimeout(1500);
+      await shot('13-closures');
+      console.log('PROBE', locale, 'closures', (await page.getByTestId('closures-scroll').first().innerText(quick).catch(() => 'none')).replace(/\n/g, ' | ').slice(0, 400));
+      await page.locator('[data-testid^="closure-row-"][data-testid$="-title"]').first().click(quick).catch(() => console.log('PROBE no closure'));
+      await page.waitForTimeout(1000);
+      await shot('14-closure');
+      expect(true).toBe(true);
+    });
+  });
+}
