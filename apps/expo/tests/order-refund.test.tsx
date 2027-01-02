@@ -15,7 +15,7 @@ import {
   type PosOrder, type PosRefund, type PosRefundCollection, type TransportOutcome,
 } from '@tallyui/pos';
 import { OrderDetailSheet } from '../components/order-detail-sheet';
-import { outcomeMessage, REFUND_IN_PROGRESS } from '../components/order-refund-dialog';
+import { ORDER_BEING_CHANGED, outcomeMessage, REFUND_IN_PROGRESS } from '../components/order-refund-dialog';
 import { REFUND_PROCESSED_TOAST_MS, useRefundProcessedToast } from '../components/refund-processed-toast';
 import { StoreOrderDetailSheet } from '../components/store-order-detail-sheet';
 import { publishCatalogue, withdrawCatalogue, type CatalogueSnapshot } from '../lib/catalogue-snapshot';
@@ -160,6 +160,20 @@ it('restarts the refund toast timeout, dismisses the text, and clears the timer 
 
 it('shows the message of a refund that was not sent because of another refund', () => {
   expect(outcomeMessage({ kind: 'refunded_since', message: 'This refund was not sent.' })).toBe('This refund was not sent.');
+});
+
+const OPEN_CHANGE = 'Order (order_1) already has an existing active order change';
+it.each([
+  { name: 'an open order change in Medusa Admin', code: 'platform_error', data: { platformCode: 'invalid_data', platformMessage: OPEN_CHANGE },
+    shown: 'This order is being changed in Medusa Admin. Finish or cancel that there, then refund it here.' },
+  { name: 'another platform error, without its type', code: 'platform_error',
+    data: { platformCode: 'not_allowed', platformMessage: 'Cannot begin return' }, shown: 'Cannot begin return' },
+  { name: 'a platform error without data', code: 'platform_error', data: undefined, shown: 'type: text' },
+  { name: 'a platform message that is no string', code: 'platform_error', data: { platformMessage: 7 }, shown: 'type: text' },
+  { name: 'an empty platform message', code: 'platform_error', data: { platformMessage: '' }, shown: 'type: text' },
+  { name: 'another code with a platform message', code: 'internal_error', data: { platformMessage: OPEN_CHANGE }, shown: 'type: text' },
+])('words a rejected refund: $name', ({ code, data, shown }) => {
+  expect(outcomeMessage({ kind: 'rejected', error: { code, message: 'type: text', ...(data && { data }) } })).toBe(shown);
 });
 
 describe('Refund tax by rate (X3, ADR-097)', () => {
@@ -622,6 +636,27 @@ describe('Refund in the Orders sheet (#569)', () => {
     const records = (await refunds.find().exec()).map((doc) => doc.toJSON());
     expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({ id: sent(0).payload.clientRefundId, commandId: sent(1).id, status: 'applied' });
+  });
+
+  it('C6b: an order change open in Medusa Admin is named in the form, which keeps its entries; a second press sends the refund again', async () => {
+    send.mockImplementationOnce(async (batch) => ({ kind: 'results', results: [{ id: batch[0].id, status: 'rejected', error: {
+      code: 'platform_error', message: `invalid_data: ${OPEN_CHANGE}`, data: { platformCode: 'invalid_data', platformMessage: OPEN_CHANGE },
+    } }] })).mockImplementationOnce(async (batch) => applied(batch));
+    render(sheet({ store: twoUnits }));
+    const form = await openModal();
+    plus(form, 'line_1');
+    reason(form);
+    await submit(form);
+    expect((await form.findByTestId('refund-error')).textContent).toBe(ORDER_BEING_CHANGED);
+    expect(form.getByTestId('refund-total').textContent).toBe(money(1200));
+    expect((form.getByTestId('refund-reason') as HTMLTextAreaElement).value).toBe(' Damaged ');
+    await submit(form);
+    await waitFor(() => expect(screen.queryByTestId('refund-modal')).toBeNull());
+    expect(send).toHaveBeenCalledTimes(2);
+    const { createdAt: _first, ...first } = sent(0).payload;
+    const { createdAt: _second, ...second } = sent(1).payload;
+    expect(second).toEqual(first);
+    expect(sent(1).id).not.toBe(sent(0).id);
   });
 
   it('C7: an earlier refund with lines on the store copy shows the remaining quantity and Previously Refunded', async () => {
