@@ -1,0 +1,90 @@
+{
+ "kind": "app",
+ "sha": "7aee543649aa48b92336b33d387912379b2dbaee",
+ "tests": [
+  "apps/expo/tests/products-area-screen.test.tsx",
+  "apps/expo/lib/products-area.test.ts",
+  "apps/expo/components/products-area-columns-settings.test.tsx",
+  "apps/expo/tests/stock-levels.test.ts"
+ ],
+ "mutations": [
+  {
+   "name": "sb-no-line",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "&& reserved > 0 && inStock !== null && (focused",
+   "replace": "&& reserved > 99 && inStock !== null && (focused"
+  },
+  {
+   "name": "sb-message-swapped",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "if (stock.quantity - count === reserved) setError(",
+   "replace": "if (stock.quantity - count !== reserved) setError("
+  },
+  {
+   "name": "sb-follow-sellable",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "follow: onHand !== stock.quantity",
+   "replace": "follow: row.stockValue !== stock.quantity"
+  },
+  {
+   "name": "sb-onhand-sellable",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "onHand = (row.stockValue ?? 0) + reserved;",
+   "replace": "onHand = (row.stockValue ?? 0);"
+  },
+  {
+   "name": "sb-rest-on-hand",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "(!catalogue.follow && !reserved)",
+   "replace": "!catalogue.follow"
+  },
+  {
+   "name": "sb-rest-row",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "? inStock - reserved : row.stockValue;",
+   "replace": "? row.stockValue : row.stockValue;"
+  },
+  {
+   "name": "sb-line-old-count",
+   "file": "apps/expo/components/products-edit-stock-cell.tsx",
+   "find": "const inStock = catalogue.follow ? onHand :",
+   "replace": "const inStock = false ? onHand :"
+  },
+  {
+   "name": "sb-kit-box",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "if (items.length > 1) return",
+   "replace": "if (items.length > 9) return"
+  },
+  {
+   "name": "sb-pack-box",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "if (units > 1) return",
+   "replace": "if (units > 99) return"
+  },
+  {
+   "name": "sb-every-location",
+   "file": "apps/expo/lib/products-area.ts",
+   "find": "!located || level.locationId === locationId ?",
+   "replace": "true ?"
+  },
+  {
+   "name": "sb-sheet-field",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "&& isCounted(sheetRow) && !sheetRow.stockLocked ?",
+   "replace": "&& isCounted(sheetRow) ?"
+  },
+  {
+   "name": "sb-cell-box",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "return edit && stockEdit && counted && !row.stockLocked",
+   "replace": "return edit && stockEdit && counted"
+  },
+  {
+   "name": "sb-denied-second",
+   "file": "apps/expo/components/products-screen.tsx",
+   "find": "denied ? PRODUCTS_EDIT_DENIED : edit && stockEdit && !offline ? row.stockLocked : undefined",
+   "replace": "row.stockLocked ?? (denied ? PRODUCTS_EDIT_DENIED : undefined)"
+  }
+ ]
+}
