@@ -35,7 +35,7 @@ export async function POST(req: AuthenticatedMedusaRequest<RefundPayloadWithRoun
       (select id from tally_register_session where id = ?), (select session_id from tally_register_session_alias where id = ?))`,
     [body.sessionId, body.sessionId])
     const takesMoney = await sessionTakesMoney(session, async (sql, params) => (await trx.raw(sql, params)).rows)
-    return quoteRefund(total => refundEligibilityAndPrice(req.scope, trx, order, { ...body, totalMinor: total },
+    return quoteRefund((total, open) => refundEligibilityAndPrice(req.scope, trx, order, { ...body, totalMinor: total, ...open },
       session, takesMoney, { writeBaselines: false }), body.totalMinor)
   })
   return res.status(200).json({ ...quote, quotedAt: new Date().toISOString() })

@@ -1,4 +1,5 @@
 import type { OrderRefundPayload } from '@tallyui/core' with { 'resolution-mode': 'import' }
+import { priceStoreCredit, type OpenFigures, type StoreCreditInput } from './store-credit'
 
 /** A decimal as digits × 10^-scale, exactly: @tallyui/connector-medusa 4.1.0 decimal() (dist/index.js:991), also for raw strings. */
 function decimal(value: string | number): { digits: bigint; scale: number } {
@@ -103,7 +104,9 @@ export interface PriceRefundInput {
   unrecorded: { commandId: string; totalMinor: number }[]
   /** The payment less Medusa's refunds and earlier refunds not yet sent; null when the order has no payment. */
   refundableMoneyMinor: number | null
-  request: Pick<OrderRefundPayload, 'lines' | 'shippingMinor' | 'adjustmentMinor' | 'totalMinor'>
+  /** Only on an order part-paid with store credit. */
+  storeCredit?: StoreCreditInput
+  request: Pick<OrderRefundPayload, 'lines' | 'shippingMinor' | 'adjustmentMinor' | 'totalMinor'> & Partial<OpenFigures>
 }
 
 /** Counts earlier and requested quantities to identify the refund that takes the last units. */
@@ -114,7 +117,7 @@ export function takesEveryLine(lines: RefundableLine[], earlier: { lines: Priced
   return lines.every(line => (taken.get(line.id) ?? 0) >= line.quantity)
 }
 
-type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number } | { ok: false; error: RefundRefusal }
+export type RefundPrice = { ok: true; lines: PricedLine[]; totalMinor: number; open?: OpenFigures } | { ok: false; error: RefundRefusal }
 
 /**
  * Prices an order.refund the store's way (ADR 0026 decision 5) and refuses what ADR-080 refuses. Pure. Only when the money does not fit
@@ -136,6 +139,24 @@ export function priceRefund(input: PriceRefundInput): RefundPrice & { soldLinesO
   if (sold.ok || sold.error.data?.state !== 'money_drift') return { ...sold, soldLinesOnly: true }
   const unmarked = priceLines({ ...input, lines: input.lines.map(line => ({ ...line, addedLater: false })) })
   return unmarked.ok || unmarked.error.data?.state !== 'money_drift' ? unmarked : { ...sold, soldLinesOnly: true }
+}
+
+/** Takes an amount off the lines by gross, then off the net and the tax inside each line. The parts add up to the amount and none passes its line. */
+export function takeOffLines(priced: PricedLine[], offMinor: number, linesMinor: number): PricedLine[] {
+  if (offMinor === 0) return priced
+  const grossOf = (line: PricedLine) => line.netMinor + line.taxMinor
+  const shares = priced.map((line, n) => {
+    const scaled = BigInt(offMinor) * BigInt(grossOf(line))
+    return { n, gross: grossOf(line), part: Number(scaled / BigInt(linesMinor)), rest: scaled % BigInt(linesMinor) }
+  })
+  const left = offMinor - shares.reduce((sum, share) => sum + share.part, 0)
+  const byRemainder = [...shares].sort((a, b) => (a.rest === b.rest ? 0 : a.rest < b.rest ? 1 : -1) || b.gross - a.gross || b.n - a.n)
+  for (const share of byRemainder.slice(0, left)) share.part += 1
+  return priced.map((line, n) => {
+    const part = shares[n].part
+    const taxMinor = grossOf(line) === 0 ? 0 : Number(roundHalfUp(BigInt(part) * BigInt(line.taxMinor), BigInt(grossOf(line))))
+    return { ...line, netMinor: line.netMinor - (part - taxMinor), taxMinor: line.taxMinor - taxMinor }
+  })
 }
 
 /** Prices the request over the input's lines. */
@@ -184,6 +205,7 @@ function priceLines(input: PriceRefundInput): RefundPrice {
   }
   if (exceeded.length) return { ok: false, error: { code: 'quantity_exceeds',
     message: 'A line asks for more than its refundable quantity, or is not on the order.', data: { lines: exceeded } } }
+  if (input.storeCredit) return priceStoreCredit(input, input.storeCredit, priced, refunded)
   let linesMinor = priced.reduce((sum, line) => sum + line.netMinor + line.taxMinor, 0)
   const takesAll = takesEveryLine(input.lines, input.earlier, request.lines)
   // An outside return has no till money in already, so the cap would price that unit. Keep per-unit shares for these orders.
@@ -329,20 +351,8 @@ function priceLines(input: PriceRefundInput): RefundPrice {
   if (input.paidMinor !== null && overMinor > 0 && overMinor <= goodwillMinor && priced.length && overMinor <= linesMinor
     && input.earlier.every(earlier => earlier.medusaRefundId !== null || earlier.totalMinor === 0)
     && input.lines.every(line => line.returnedQuantity <= (refunded.get(line.id) ?? 0))) {
-    const grossOf = (line: PricedLine) => line.netMinor + line.taxMinor
-    const shares = priced.map((line, n) => {
-      const scaled = BigInt(overMinor) * BigInt(grossOf(line))
-      return { n, gross: grossOf(line), part: Number(scaled / BigInt(linesMinor)), rest: scaled % BigInt(linesMinor) }
-    })
-    const left = overMinor - shares.reduce((sum, share) => sum + share.part, 0)
-    const byRemainder = [...shares].sort((a, b) => (a.rest === b.rest ? 0 : a.rest < b.rest ? 1 : -1) || b.gross - a.gross || b.n - a.n)
-    for (const share of byRemainder.slice(0, left)) share.part += 1
-    const clamped = priced.map((line, n) => {
-      const part = shares[n].part
-      const taxMinor = grossOf(line) === 0 ? 0 : Number(roundHalfUp(BigInt(part) * BigInt(line.taxMinor), BigInt(grossOf(line))))
-      return { netMinor: line.netMinor - (part - taxMinor), taxMinor: line.taxMinor - taxMinor }
-    })
-    if (shares.every(share => share.part <= share.gross) && clamped.every(line => line.netMinor >= 0 && line.taxMinor >= 0)) {
+    const clamped = takeOffLines(priced, overMinor, linesMinor)
+    if (clamped.every(line => line.netMinor >= 0 && line.taxMinor >= 0)) {
       clamped.forEach((line, n) => Object.assign(priced[n], line))
       totalMinor -= overMinor
     }

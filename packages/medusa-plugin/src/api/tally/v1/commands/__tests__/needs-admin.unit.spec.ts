@@ -59,7 +59,7 @@ function proofContainer(row: unknown, refunded: string | null, recorded: number,
     sum: () => [{ sum: recorded }],
     first: () => table === 'order' ? { metadata: {} } : readRefund(),
   })
-  knex.raw = (sql: string) => ({ raw: sql })
+  knex.raw = (sql: string) => ({ raw: sql, rows: [{ sold: '0', back: '0' }] })
   const services = {
     [TALLY_LEDGER_MODULE]: { listTallyCommands: () => [command], getPluginOptions: () => ({}) },
     [ContainerRegistrationKeys.LOGGER]: { warn: jest.fn() },

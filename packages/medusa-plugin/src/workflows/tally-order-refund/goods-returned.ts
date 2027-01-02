@@ -3,8 +3,9 @@ import type { MedusaContainer } from '@medusajs/framework/types'
 import { ContainerRegistrationKeys } from '@medusajs/framework/utils'
 import { currencyDecimals, minorToMajor } from '../tally-order-create/money'
 import { orderPendingDifference } from './credit-line-trace'
-import { loadRefundOrder, type RefundOrder, type RefundRow } from './execute'
+import { COUNTED_REFUND_STATUSES, loadRefundOrder, rowPlan, type RefundOrder, type RefundRow } from './execute'
 import { plainReturn } from './money-not-sent'
+import { openAfterRefunds } from './store-credit'
 import { cancelUnreceivedReturn, ownReturnFacts, receiptsSql, requestedReturnUnits, unitsBack } from './workflow'
 
 // Node and database clocks can differ when a return is confirmed near the start of the refund.
@@ -181,8 +182,15 @@ export async function recordRefundReturn(container: MedusaContainer, commandId: 
       next = `If the customer is still owed this refund, run ${resume}: it pays. If Medusa already shows this refund's money, run tally-ledger-resolve ${commandId} apply <medusaRefundId>. If the customer was already paid another way, run neither: leave this refund parked; a manager can end it on the till that made it.`
       const { currency_code } = await trx('order').where({ id: orderId }).first('currency_code')
       const decimals = currencyDecimals(currency_code)
-      const owed = Math.max(0, -Number(await orderPendingDifference(trx, orderId)))
-      warning = `Before you resume, check that the customer was not already paid another way. Medusa shows ${owed.toFixed(decimals)} owed on this order. Resume pays ${minorToMajor(Number(row.total_minor), decimals)}. Resume stops before paying if Medusa owes less than the returned goods are worth.`
+      const order = await loadRefundOrder(container, orderId)
+      let openMajor = ''
+      if (order?.storeCredit) {
+        const rows: RefundRow[] = await trx('tally_refund').where({ order_id: orderId }).whereIn('status', COUNTED_REFUND_STATUSES)
+        const unpaidMinor = rows.flatMap(entry => rowPlan(entry, order)).reduce((sum, part) => sum + (part.refundId ? 0 : part.totalMinor), 0)
+        openMajor = minorToMajor(openAfterRefunds(order, order.storeCredit, rows, unpaidMinor), decimals)
+      }
+      const owed = Math.max(0, -Number(await orderPendingDifference(trx, orderId)) - Number(openMajor))
+      warning = `Before you resume, check that the customer was not already paid another way. Medusa shows ${owed.toFixed(decimals)} owed on this order${openMajor && `, without the ${openMajor} that stays open as store credit`}. Resume pays ${minorToMajor(Number(row.total_minor), decimals)}. Resume stops before paying if Medusa owes less than the returned goods are worth.`
     } else {
       const order = await loadRefundOrder(container, orderId)
       if (!order) throw new Error(`Order ${orderId} of refund ${row.id} is missing`)

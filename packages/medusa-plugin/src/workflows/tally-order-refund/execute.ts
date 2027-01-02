@@ -34,6 +34,7 @@ import { isStripeFamilyProvider } from '../../modules/tally-terminal/webhook-gua
 import { planMoney, terminalEntriesUnchanged, type MoneyEntry, type RefundPayment } from './money-plan'
 import { paymentsOfSale, soldWithOrder } from './sold-with'
 import { roundingOnly, roundingRows } from './rounding-only'
+import { deductedMinor, orderStoreCredit, type OpenFigures, type OrderStoreCredit } from './store-credit'
 
 type Raw = { value: string }
 export type RefundRow = { id: string; client_refund_id: string; command_id: string; order_id: string; session_id: string
@@ -43,7 +44,7 @@ export type RefundRow = { id: string; client_refund_id: string; command_id: stri
   return_id: string | null; received_at: Date | null; medusa_refund_id: string | null; money_started_at: Date | null }
 type Run = { outcome: ExecuteOutcome; keepClaim: boolean; insertRefused?: boolean }
 // A first attempt rolled back before its return leaves no row to count.
-const COUNTED_REFUND_STATUSES = ['in_progress', 'applied', 'needs_admin'] as const
+export const COUNTED_REFUND_STATUSES = ['in_progress', 'applied', 'needs_admin'] as const
 // Admin refunds before the first till refund of a non-till order cannot be till money: no till refund of it exists yet.
 const PRE_TILL_REFUND_REASON = 'Admin refund before the first till refund of this order'
 /** The per-order refund lock (ADR 0026 decision 2), held to the end of `trx`. Re-entrant: the holder taking it again gets true. */
@@ -82,6 +83,7 @@ export interface RefundOrder {
   shippingAddedLater: boolean
   /** A till sale has something added later that isn't paid; never set with an exchange or a claim on the order. */
   addedUnpaid?: { product: boolean; shipping: boolean; raised: boolean }
+  storeCredit?: OrderStoreCredit
   /** What the customer owes, what remains unpaid on additions, and refunds of the sale's payments. */
   addedLaterBalance?: { owedMinor: BigNumberInput; unpaidMinor: BigNumberInput
     adminRepaid: { id: string; amountMinor: BigNumberInput; created_at: Date | string }[] }
@@ -221,6 +223,7 @@ export async function loadRefundOrder(container: MedusaContainer, orderId: strin
       : rows.length > 0 && rows.every(row => row.capture_state === 'failed'),
     payment, payments, salePayments, terminalTenderIds, shippingAddedLater: soldMethods.length < methods.length, addedUnpaid,
     ...(addedLaterBalance && { addedLaterBalance }),
+    storeCredit: tillId ? undefined : await orderStoreCredit(knex, order.id, decimals, order.items ?? []),
   }
 }
 
@@ -278,12 +281,12 @@ export function orderRefundRefusal(order: RefundOrder, payload: RefundPayloadWit
 }
 
 export type RefundPricing = RefundRefusalOutcome | { ok: true; lines: PricedLine[]; totalMinor: number; roundingMinor: number
-  refunds: SplitEntry[]; byMethod: Record<string, number>; medusaRefunds: MoneyEntry[] }
+  refunds: SplitEntry[]; byMethod: Record<string, number>; medusaRefunds: MoneyEntry[]; open?: OpenFigures }
 
 /** The order.refund command's session check, eligibility checks and pricing, up to its refund row insert (the refund command and the refund quote).
  * With writeBaselines false, pricing counts new Admin refund baselines in memory without writing them to the order. */
 export async function refundEligibilityAndPrice(container: MedusaContainer, trx: Knex, order: RefundOrder,
-  payload: RefundPayloadWithRounding, session: { id: string; register_id: string; status: string }, takesMoney: boolean,
+  payload: RefundPayloadWithRounding & Partial<OpenFigures>, session: { id: string; register_id: string; status: string }, takesMoney: boolean,
   options: { writeBaselines: boolean }): Promise<RefundPricing> {
   const knex = container.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   if (!takesMoney || session.status !== 'open' || session.register_id !== payload.registerId) {
@@ -300,6 +303,9 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
   const requested = order.tillId ? new Map<string, Map<string, number>>() : await requestedReturnUnits(container,
     earlier.filter(entry => entry.return_id && !entry.received_at).map(entry => entry.return_id!))
   const current = await loadRefundOrder(container, order.id) ?? order
+  const credit = current.storeCredit
+  if (!credit && (payload.openStoreCreditMinor || payload.openPaymentMinor)) return { ok: false, code: 'order_state',
+    message: 'This order was not partly paid with store credit, so nothing stays open on it. Load the order again, then refund.', data: { state: 'no_store_credit' } }
   const roundingMinor = payload.cashRoundingMinor ?? 0
   const roundingRefusal = (lines: RefundableLine[]) => refundRoundingRefusal({ requestedMinor: roundingMinor, storedMinor: current.cashRoundings.reduce((sum, entry) => sum + entry.minor, 0),
     emptiesLines: takesEveryLine(lines, earlier, payload.lines),
@@ -345,6 +351,8 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
       .map(part => ({ commandId: entry.command_id, totalMinor: part.totalMinor }))),
     // Medusa refuses refunds above the captured amount on the order's own payment.
     refundableMoneyMinor: funding.length ? base - funding.reduce((sum, part) => sum + part.refundedMinor, 0) - pending.reduce((sum, part) => sum + part.totalMinor, 0) : null,
+    storeCredit: credit && { ...credit, deductedMinor: deductedMinor(earlier.map(entry => entry.adjustment_minor)),
+      requestedInAdmin: Object.entries(credit.requested).some(([lineId, units]) => units > [...requested.values()].reduce((sum, own) => sum + (own.get(lineId) ?? 0), 0)) },
     request: { ...payload, totalMinor: payload.totalMinor - roundingMinor } })
   if (refused && !price.soldLinesOnly) return refused
   if (price.ok === false) {
@@ -413,7 +421,7 @@ export async function refundEligibilityAndPrice(container: MedusaContainer, trx:
     byMethod = {}
     medusa_refunds = refunds.map(({ paymentId, totalMinor }) => ({ paymentId, totalMinor, startedAt: null, refundId: null }))
   }
-  return { ok: true, lines: price.lines, totalMinor: price.totalMinor, roundingMinor, refunds, byMethod, medusaRefunds: medusa_refunds }
+  return { ok: true, lines: price.lines, totalMinor: price.totalMinor, roundingMinor, refunds, byMethod, medusaRefunds: medusa_refunds, open: price.open }
 }
 
 /**
