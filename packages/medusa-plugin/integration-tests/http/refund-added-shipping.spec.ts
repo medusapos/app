@@ -878,7 +878,7 @@ medusaIntegrationTestRunner({
         expect(await creditLines(sale)).toBe(1)
       })
 
-      it('Q93: A was raised and lowered to the old price, one A came back in between, and the till refunds the next A for 3.97', async () => {
+      it('Q93: A was raised and lowered to the old price, one A came back in between, and the till refunds the next A for 3.98', async () => {
         const sale = await sell(0, 0, 334, 3, 0, 0, 0, true)
         await price(sale, 3.37)
         await returnInAdmin(sale, false)
@@ -886,8 +886,8 @@ medusaIntegrationTestRunner({
         await ask(sale, 1, 0, 398, { totalMinor: 398 })
         await edit(sale, 4)
         expect(await owes(sale)).toBeCloseTo(0.0092, 6)
-        await ask(sale, 1, 0, 397, { totalMinor: 397 })
-        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 7.95 })
+        await ask(sale, 1, 0, 398, { totalMinor: 398 })
+        expect((await state(sale.orderId)).paid).toEqual({ [sale.own]: 7.96 })
         expect(Math.abs(await owes(sale))).toBeLessThan(0.005)
       })
 

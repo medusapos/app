@@ -275,4 +275,21 @@ describe('#2336 the till compares the goods at their exact prices when a price w
     order.shipping.push({ total, first: 7, ofReturn: false })
     expect(roundingOnly(order)?.toString() ?? null).toBe(figure)
   })
+
+  // 48.00 was paid. A was lowered and C raised by a cent, and the till refunded one C and one A.
+  const cents: Step[] = [{ id: 'A', price: 999 }, { id: 'C', price: 601 }, { id: 'C', till: 1 }, { id: 'A', till: 1 }]
+  // 18.25 was paid with 20 % on top. A is back at its price, and C was added after the sale.
+  const added: Step[] = [{ id: 'A', price: 509 }, { id: 'B', back: 1 }, { id: 'A', till: 1 }, { id: 'A', price: 449 }, { id: 'C', price: 59, quantity: 2 },
+    { id: 'C', till: 1 }, { id: 'A', price: 508 }, { id: 'C', price: 60 }, { id: 'C', back: 1 }]
+  it.each<[name: string, goods: Case[1], steps: Step[], shipping: string, percent: number, figure: string]>([
+    ['counts the cent still open when both products are back at their old prices, with the tax in the price', { A: [3, 1000], C: [3, 600] },
+      [...cents, { id: 'A', price: 1000 }, { id: 'C', price: 600 }, { id: 'C', back: 1 }], '6.01', 100, '1'],
+    ['counts nothing open when both products keep their new prices, so none is unclear', { A: [3, 1000], C: [3, 600] },
+      [...cents, { id: 'C', back: 1 }], '6.01', 100, '0'],
+    ['counts nothing open when only the versions of a product added later are unclear', { A: [2, 508], B: [1, 505] }, added, '5.34', 120, '0'],
+  ])('the whole order is counted one way: %s', (_name, sold, steps, total, percent, figure) => {
+    const order = story(sold, steps, 2, percent)
+    order.shipping.push({ total, first: steps.length + 2, ofReturn: false })
+    expect(roundingOnly(order)?.toString()).toBe(figure)
+  })
 })

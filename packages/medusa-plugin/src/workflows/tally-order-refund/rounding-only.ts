@@ -47,8 +47,8 @@ function worthBack(rows: Version[], last: number, returned: number, till: BigNum
   return MathBN.eq(till, 0) || rises.every(rise => MathBN.eq(rise.price, rises[0].price)) ? MathBN.mult(till, worth(rises[0].price)) : null
 }
 
-/** Compare the goods sold, added and returned at their exact prices, only when the sale and its refunds are accounted for. */
-export function roundingOnly(sale: Sale) {
+/** Compare the goods sold, added and returned at their exact prices, only when the sale and its refunds are accounted for. `today` counts every product at today's price. */
+export function roundingOnly(sale: Sale, today = false): ReturnType<typeof MathBN.add> | null {
   const { versions, items, lines, shipping, payments, refunds } = sale
   if (!sale.tillId || !sale.firstItems.length || sale.credit || sale.failed || sale.uncapturedMinor !== 0 ||
     !MathBN.eq(sale.unbooked, 0) || sale.cashRoundings.some(entry => entry.minor !== 0) ||
@@ -71,12 +71,13 @@ export function roundingOnly(sale: Sale) {
     const units = MathBN.sum(...returned.filter(entry => entry.orderLineId === line.id).map(entry => entry.quantity))
     const outside = MathBN.sub(line.returnedQuantity, units)
     if (MathBN.lt(outside, 0)) return null
-    const unit = MathBN.div(line.grossMajor, line.quantity), changed = rows.some(row => !MathBN.eq(row.unit_price, price))
+    const unit = MathBN.div(line.grossMajor, line.quantity), changed = !today && rows.some(row => !MathBN.eq(row.unit_price, price))
     const scaled = changed && !MathBN.eq(price, 0)
     const worth = (at: BigNumberInput) => scaled ? MathBN.div(MathBN.mult(line.grossMajor!, at), MathBN.mult(line.quantity, price)) : unit
-    const back = (scaled ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : null)
-      ?? (!changed || asSold ? MathBN.mult(unit, units) : null)
-    if (back == null) return null
+    const back = !changed ? MathBN.mult(unit, units)
+      : scaled ? worthBack(rows, Math.max(...versions.map(row => row.version)), line.returnedQuantity, units, outside, worth) : null
+    // Counted two ways, the products' rounding would stay in the figure, so the whole order is counted again at today's prices.
+    if (back == null) return asSold ? roundingOnly(sale, true) : null
     const sold = MathBN.mult(worth(before?.unit_price ?? price), before?.quantity ?? 0)
     original = MathBN.add(original, sold)
     added = MathBN.add(added, MathBN.mult(unit, MathBN.sub(line.quantity, units, outside)), back, MathBN.mult(sold, -1))
