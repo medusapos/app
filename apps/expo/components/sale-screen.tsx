@@ -1374,9 +1374,9 @@ function SignedInProducts({ session, signOut, onUnauthorized, settings, settings
         // The title names the store and register as v2's title bar does, and on a phone as v2's phone header does on
         // Products and Cart alike; the phone tender shows "Checkout Order" followed by the order reference and a close button.
         title: headerTitle, headerShown: !showColumnHeader,
-        // React Navigation sizes the title for a 52 px right button; on a phone the title shrinks to what the right controls
+        // React Navigation sizes the title for a 52 px right button; the title shrinks to what the right controls
         // leave. native-stack's types omit these, but its web view spreads the options onto elements' Header.
-        ...(phone ? { headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } } : {}),
+        ...{ headerTitleContainerStyle: { flexShrink: 1 }, headerRightContainerStyle: { flexBasis: 'auto', flexShrink: 0 } },
         // Orders, Reports and Settings are in the app frame (the rail, or on a phone the drawer this button opens).
         headerLeft: () => phoneTender || showColumnHeader ? null : <FrameMenuButton />,
         headerRight: () => showColumnHeader ? null : headerControls,
