@@ -177,6 +177,7 @@ These notes are collected as changes merge, and become `v<version>.md` at releas
 - **A coupon check the store couldn't finish no longer blames the connection.** When the store answers with an error, refuses the sign-in or takes too long, the till says "Couldn't check the coupon. Try again." Before, it said that coupons need a connection.
 - **Open orders also lists other cashiers' sales.** When another cashier has left an open sale on this device, the sale count stays in view and its list shows that sale under "Other cashiers", with the cashier's name. It is there to see only: the cashier who started the sale is still the one who can open it from there.
 - **Signing out keeps the sale on screen for you.** Sign out, a hand-over to another cashier and **Another account** now park an unfinished sale under your name first. The next cashier starts with an empty sale, and yours is under Open orders when you sign in again on this till. The question before signing out counts it. If the sale can't be parked, for example at Checkout, you stay signed in and the sheet says why. An expired sign-in doesn't park anything: as before, the sale comes back after the next sign-in if it was begun with the register open.
+- **Closures is empty, not broken, before a register's first opening.** Until the store has heard of a new register, Closures says that there are none. Before, it said "Could not load closures" with a Retry that couldn't help.
 
 ## Register figures
 
