@@ -179,6 +179,9 @@ percentage or a fixed amount. The cart and receipt show each discount and
 a Discount total. Medusa receives the order with a "POS discount"
 adjustment on each discounted line.
 
+A product's **Discountable** switch in Medusa Admin stops promotions on that
+product; a discount a cashier gives by hand still applies to it.
+
 You can keep selling from the loaded catalogue if the connection drops.
 The sync bar shows sales waiting to sync and confirms when they have synced.
 Reconnect to send queued sales to Medusa.
